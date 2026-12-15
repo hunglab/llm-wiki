@@ -7,6 +7,7 @@ Read IMPLEMENTATION_PLAN.md before implementation. Executable V0 conventions are
 Follow docs/schema.md for layout, IDs, frontmatter, locators, index rows, and log prefixes.
 
 - Ingest: preserve raw files unchanged; assign the next `src-NNN`; record origin, date, and `sha256`; stop when the digest or canonical URL already exists; write one source page and at most three concept or entity updates; keep conflicting claims; propose one diff per source; after acceptance, update the index and append the log entry.
+- Conversion: keep one source line per listing line. Do not split listing tokens onto their own lines. The rule is in docs/schema.md under Code listings.
 - Query: read the index, open linked pages, verify raw evidence, cite source IDs and locators; mark inference; abstain when unsupported. Save the record under `outputs/queries/`. Promote an answer into the wiki only with approval.
 - Lint: report broken links, duplicate IDs, missing provenance, unsupported claims, stale index, and contradictions. Write `outputs/lint/`. Do not silently delete or rewrite evidence. Do not repair `examples/fixtures/`.
 

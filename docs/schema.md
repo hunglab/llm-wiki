@@ -126,6 +126,16 @@ Report: outputs/lint/YYYY-MM-DD.md
 
 Append the log entry after the human accepts the diff. Do not invent entries for work that did not happen.
 
+## Code listings
+
+A listing line in the source is one line in the Markdown. Join that line's tokens in order, and keep the spaces the source encoded. A newline or a separate element between those tokens is not a new source line. Do not put each word on its own line, and do not insert a space that the source did not have.
+
+Drop the download control and the listing line number. Keep one TeX form for math inside a listing. Remove zero-width spaces. Typewriter font is not a reason to break the line, and it is not a reason to wrap the line in backticks.
+
+Put a code fence on its own line. Leave the caption outside the fence. Inside an HTML table cell, escape `<`, `>`, and `&` so the cell stays valid.
+
+If a raw file breaks this rule, correct the listing and record it in `conversion_notes`. Joining a line does not change the author's wording, numbers, or punctuation. Leave a listing that was already transcribed from the version's LaTeX.
+
 ## Ingest
 
 Text only: `.md`, `.markdown`, or `.txt`. Refuse PDF, HTML, and office documents in V0.
