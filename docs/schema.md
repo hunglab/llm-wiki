@@ -22,7 +22,22 @@ outputs/queries/             query records
 outputs/lint/                lint reports
 ```
 
-Create `outputs/queries/` and `outputs/lint/` on first use. `raw:` on a source page is the vault-relative path. Do not rename a raw file to match an ID.
+Create `outputs/queries/` and `outputs/lint/` on first use. `raw:` on a source page is the vault-relative path. Do not rename a raw file to a source ID.
+
+### Research paper filenames
+
+arXiv papers in `raw/papers/` are named `<arxiv-id>-<semantic-slug>.md`. The source ID is the identity used for deduplication. The slug is only so a person can read the filename. Keep an assigned slug on later ingests.
+
+Choose the slug in this order:
+
+1. The official system, method, framework, or algorithm the paper introduces.
+2. The official benchmark or dataset name.
+3. An acronym the paper itself uses.
+4. A short phrase from the title that names the contribution.
+
+Use lowercase ASCII kebab-case, preferably 1–5 words and at most 50 characters. Keep established technical names, with non-ASCII letters transliterated (`τ` becomes `tau`). Do not invent an acronym, and do not add a year, an author, or an ingestion number.
+
+Examples: `2310.08560-memgpt.md`, `2210.03629-react.md`, `2304.03442-generative-agents.md`.
 
 ## Identifiers
 
