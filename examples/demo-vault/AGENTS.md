@@ -1,3 +1,3 @@
 # Demo vault
 
-Follow the repository root AGENTS.md for ingest, query and lint. This vault contains synthetic data only. Do not add private sources. Review patches before applying.
+Follow [AGENTS.md](../../AGENTS.md) and [docs/schema.md](../../docs/schema.md). This vault is an empty layout. Synthetic lint and safety fixtures live in [examples/fixtures](../fixtures). Do not add private sources. Do not repair the fixtures. Review patches before applying.

@@ -12,6 +12,6 @@ Clone this repository, open `examples/demo-vault` in Obsidian, and use a coding 
 
 Immutable sources → agent compilation → reviewed Markdown patches → linked wiki → evidence-backed queries. Ingest, query and lint are the baseline operations. Future components must justify their cost against the baseline.
 
-See [roadmap](ROADMAP.md), [architecture](docs/architecture.md), [research plan](docs/research/research-plan.md), and [changelog](CHANGELOG.md).
+The V0 contract is [docs/schema.md](docs/schema.md). See [roadmap](ROADMAP.md), [architecture](docs/architecture.md), [research plan](docs/research/research-plan.md), and [changelog](CHANGELOG.md).
 
 MIT license covers original project material, not third-party sources.

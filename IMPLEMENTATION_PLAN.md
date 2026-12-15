@@ -6,17 +6,19 @@ Reproduce Karpathy's wiki in one day (360 minutes), dogfood during RAG study, th
 
 ## V0 schedule
 
-1. 30m: read original gist.
-2. 45m: configure Obsidian, Web Clipper, coding agent and private Git vault.
-3. 45m: define raw/wiki/outputs, source IDs, provenance, index and log.
-4. 90m: ingest ten authorized sources; merge linked concepts and check duplicates.
-5. 60m: five checked queries (single-source, multi-source, comparison, contradiction, unanswerable).
-6. 45m: lint, review diff and backup.
-7. 45m: document failures, costs where observable and integration ideas.
+Approved 2026-12-15. The clock starts at implementation. Hard stop at six hours. Dogfood waits until authorized Markdown or text files are already in the private vault `raw/` tree. Page budget per source: one source page and at most three concept or entity updates, one review per source. Conventions live in docs/schema.md.
+
+1. Schema, templates, empty demo directories, and synthetic fixtures in this repository.
+2. Point the private vault `AGENTS.md` at `../llm-wiki/docs/schema.md`. Do not ingest yet.
+3. Ingest ten text sources, one at a time. Re-ingest the first and expect no second page.
+4. Five checked queries in the private `outputs/queries/`: single-source, multi-source, comparison, contradiction, unanswerable. If the corpus has no real contradiction, mark that query unmet. Do not invent a disagreement.
+5. Lint the private wiki and `examples/fixtures/`. Write failures, observable costs, and unmet gates. No release tag. Sanitized demo only after the content gates pass.
+
+Text and Markdown only. No PDF parser, Web Clipper, crawler, CLI, or vector index in this pass.
 
 ## Acceptance
 
-Vault opens; raw unchanged; ten sources; duplicate ingest does not duplicate pages; one concept cites two sources; five answers checked against evidence; deliberate broken link or missing provenance detected; untrusted source instructions ignored; reproducible workflow and restore path documented. Stop at six hours and report unmet gates. No invented results. Publish sanitized demo separately after acceptance.
+Vault opens; raw unchanged; ten sources; duplicate ingest does not duplicate pages; one concept cites two sources; five answers checked against evidence; deliberate broken link or missing provenance detected; untrusted source instructions ignored; reproducible workflow and restore path documented. Safety and lint proofs use `examples/fixtures/` only. Stop at six hours and report unmet gates. No invented results. Publish sanitized demo separately after acceptance.
 
 ## Later milestones (not authorized for immediate implementation)
 
