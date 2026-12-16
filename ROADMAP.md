@@ -9,3 +9,28 @@
 | Stable | v1.0.0 | Demonstrated stability |
 
 All milestones are planned. Use V0 during RAG study before expanding. Main plus short-lived feature branches; annotated tags only after acceptance. Record ADRs and actual experiment results. No fixed deadlines.
+
+## Status on 2026-12-16
+
+The gate table above is unchanged. A process exception is not a pass of that table. Current acceptance is below. [docs/baseline/v0-2026-12-16.md](docs/baseline/v0-2026-12-16.md) is the earlier public measurement, including unchecked verdicts, and was not rewritten.
+
+| Stage | What it requires | Status |
+|---|---|---|
+| Private research baseline acceptance | The V0 schedule and acceptance list in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): ten private sources, one review per source, five human-checked private queries, lint, and a sanitized demo only after those content gates pass | Accepted by the project owner outside this repository, subject to the process exceptions in the release notes. This repository does not contain that vault and does not re-verify it. |
+| Public synthetic demo acceptance | The fictional vault in `examples/demo-vault` | Human verdicts for q-001 through q-005 are `pass`. Functional checks for this vault are in the release notes. Per-source diffs were not retained. |
+| Release candidate preparation | This branch, `release/v0.1.0`, holding the contract and the demo for review | Prepared. No tag has been applied. |
+| Final release publication | Annotated tag `v0.1.0` and a public release | Not done. |
+
+### Process exceptions
+
+Approved by the project owner for V0. These are not passed verification gates, and they do not waive source integrity, evidence correctness, human query acceptance, duplicate detection, contradiction handling, lint, or privacy.
+
+| Exception | Record | Not recorded as |
+|---|---|---|
+| Historical per-source reviewable diffs were not retained, in the private baseline and in this public demo. | Documented process exception | PASS |
+| The six-hour implementation timebox was not measured. No start, stop, or duration is reconstructed or estimated. | UNVERIFIED | PASS or FAIL |
+| Latency, token consumption, and cost were not measured. | N/A | A number |
+
+V1, V2, and V3 are unchanged plans. They are not implemented.
+
+No comparative RAG result has been recorded. Latency, tokens, and cost are N/A.

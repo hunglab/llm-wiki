@@ -2,7 +2,7 @@
 
 Executable conventions for a vault. Markdown is canonical. `shasum` may record a digest; V0 does not add a CLI, database, or vector index.
 
-The private vault is the sibling checkout `../personal-research-wiki`. Never copy it into this repository. `examples/demo-vault` stays an empty layout until a sanitized demo is authorized. `examples/fixtures` holds planted defects. Do not repair those files, and do not ingest them into the private vault.
+The private vault is the sibling checkout `../personal-research-wiki`. Never copy it into this repository. `examples/demo-vault` is the sanitized public demo. Do not add private sources to it. `examples/fixtures` holds planted defects. Do not repair those files, and do not ingest them into the private vault or the demo vault.
 
 ## Session start
 

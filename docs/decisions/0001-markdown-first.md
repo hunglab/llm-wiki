@@ -1,6 +1,6 @@
 # ADR-0001: Markdown-first storage
 
-Status: Accepted design decision (2026-12-15); implementation pending.
+Status: Accepted (2026-12-15). A public Markdown demo was added on 2026-12-16. No vector database is part of that demo.
 
 Context: personal technical research needs inspectability, portability and low cost.
 
