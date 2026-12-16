@@ -18,8 +18,10 @@ The gate table above is unchanged. A process exception is not a pass of that tab
 |---|---|---|
 | Private research baseline acceptance | The V0 schedule and acceptance list in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): ten private sources, one review per source, five human-checked private queries, lint, and a sanitized demo only after those content gates pass | Accepted by the project owner outside this repository, subject to the process exceptions in the release notes. This repository does not contain that vault and does not re-verify it. |
 | Public synthetic demo acceptance | The fictional vault in `examples/demo-vault` | Human verdicts for q-001 through q-005 are `pass`. Functional checks for this vault are in the release notes. Per-source diffs were not retained. |
-| Release candidate preparation | This branch, `release/v0.1.0`, holding the contract and the demo for review | Prepared. No tag has been applied. |
-| Final release publication | Annotated tag `v0.1.0` and a public release | Not done. |
+| Release candidate preparation | Branch `release/v0.1.0`, merged to `main` by [#2](https://github.com/hunglab/llm-wiki/pull/2) at `d28e1c2` | Merged. |
+| Final release publication | Annotated tag `v0.1.0` and the [public GitHub release](https://github.com/hunglab/llm-wiki/releases/tag/v0.1.0) | Published 2026-12-16. Tag `v0.1.0` points at `d28e1c2`. |
+
+Documentation merged in [#3](https://github.com/hunglab/llm-wiki/pull/3) (`eb28600`) is on `main` after tag `v0.1.0`. It is outside that tag. Measurements and process exceptions stay in the release notes and in [docs/baseline/v0-2026-12-16.md](docs/baseline/v0-2026-12-16.md).
 
 ### Process exceptions
 
