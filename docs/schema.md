@@ -20,9 +20,12 @@ wiki/entities/               entity pages
 wiki/research/               promoted syntheses only
 outputs/queries/             query records
 outputs/lint/                lint reports
+learner-profile.md           optional; vault root; not evidence
 ```
 
 Create `outputs/queries/` and `outputs/lint/` on first use. `raw:` on a source page is the vault-relative path. Do not rename a raw file to a source ID.
+
+`learner-profile.md` is optional and is not a wiki page. Study reads it when the file exists. Ingest, query, and lint ignore it. Do not index it, ingest it, or copy a filled-in profile into this repository. The fields and defaults are in [RESEARCH_READING.md](../RESEARCH_READING.md).
 
 ### Research paper filenames
 

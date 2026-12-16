@@ -27,7 +27,7 @@ cd llm-wiki
 | --- | --- |
 | `Ingest raw/notes/hybrid-search.md` | Thêm nguồn |
 | `Ask How does hybrid search work?` | Hỏi có bằng chứng |
-| `Study RAPTOR. Pass 1.` | Học paper với Research Tutor |
+| `Study RAG.` | Bắt đầu học concept |
 | `Check index` | Báo cáo sai lệch catalog |
 | `Lint wiki` | Báo cáo lỗi integrity |
 
@@ -63,21 +63,37 @@ Ingest từng nguồn; một source page và tối đa ba cập nhật concept/e
 
 Agent đọc index, theo liên kết phù hợp và kiểm tra bằng chứng gốc. Thiếu bằng chứng thì abstain. Query chính thức dùng template hiện có và giữ unchecked đến khi người dùng review. Chấp nhận record trước khi ghi log.
 
-### 3. Học paper
+### 3. Học
 
-Bạn có thể học theo tên paper, đường dẫn file hoặc chủ đề (không phải cú pháp CLI):
+Những prompt này là đủ. Chúng không phải lệnh CLI.
 
 ```text
-Study RAPTOR in Vietnamese. Start with Pass 1.
-Study raw/papers/2401.18059-raptor.md in Vietnamese. Start with Pass 1.
-Study Agent Memory Systems using the relevant sources in my wiki.
+Study RAG.
+Study src-003.
+Continue.
+I don't understand.
+Quiz me.
+Save today's study notes.
 ```
 
-Agent tìm paper theo index, đọc source page và đối chiếu raw paper. Đường dẫn được tính từ root của vault; có thể đọc trực tiếp file chưa ingest mà không tự động ingest. Nếu tên không rõ hoặc có nhiều kết quả, agent cần hỏi lại.
+Chủ đề hoặc concept bắt đầu học concept ở Pass 1: intuition và mental model. Source ID, đường dẫn source, hoặc tiêu đề đầy đủ của paper bắt đầu học paper và giữ phương pháp ba pass của paper. `Continue` tiếp tục bài đang học. `I don't understand` dạy lại điểm hiện tại. `Quiz me` kiểm tra unit đó sau khi prerequisite đã được dạy. Nếu một tên ngắn khớp cả concept và paper, agent nói phạm vi đã chọn.
 
-Cuối buổi học, nhập `Save today's study notes for review.` để yêu cầu agent đề xuất nội dung và đường dẫn lưu trong vault hiện tại theo hướng dẫn Research Reading. Review rồi nhập `Accept study notes.` trước khi lưu; không tự động commit, push hay ingest.
+Yêu cầu paper hoặc đường dẫn rõ vẫn dùng được:
 
-Xem [Hướng dẫn đọc research](RESEARCH_READING.vi.md) để học theo ba pass, dịch thuật, làm bài tập và quiz. Lưu nội dung học hữu ích đã review riêng tại `outputs/study/<paper-slug>/`; không tự động ingest lại.
+```text
+Study RAPTOR. Pass 1.
+Study raw/papers/2401.18059-raptor.md in Vietnamese. Start with Pass 1.
+```
+
+Agent đọc index, trang source hoặc concept, và file raw. Đường dẫn tính từ root của vault. File chưa ingest có thể học mà không ingest. Tên chưa rõ thì hỏi ngắn, không đoán.
+
+Không bắt buộc learner profile. Mặc định là concept-first, intuition trước formalism, độ dài vừa, mỗi lần một unit, và hai câu kiểm tra sau một unit. Copy [mẫu profile](templates/learner-profile.md) thành `learner-profile.md` trong vault riêng để đổi ngôn ngữ, độ sâu, ví dụ, diagram, cách kiểm tra, hoặc việc lưu ghi chú. Thứ tự ưu tiên là câu hiện tại, rồi session override, rồi file đó, rồi default.
+
+`For this session, explain in English.` chỉ áp dụng trong buổi học và không sửa profile. `Update my learner profile` là thay đổi bền. Không đưa profile đã điền vào repo public này.
+
+`Save today's study notes.` đề xuất ghi chú và đường dẫn trong `outputs/study/` nhưng chưa ghi file. `Save today's study notes for review.` là cùng yêu cầu. Review, rồi nhập `Accept study notes.` để lưu. Không tự động commit, push hay ingest.
+
+Các pass, quy tắc giảng và trường profile nằm ở [Hướng dẫn học](RESEARCH_READING.vi.md).
 
 ### 4. Giữ index chính xác
 
