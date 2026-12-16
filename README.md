@@ -14,7 +14,7 @@ This repository does not ship a standalone Python wiki engine, a production RAG 
 2. In Obsidian, choose **Open folder as vault** and select `examples/demo-vault`. Open [wiki/index.md](examples/demo-vault/wiki/index.md) and follow the links. The handling disagreement is on [glasswort-fire](examples/demo-vault/wiki/concepts/glasswort-fire.md).
 3. To replay the compilation with a coding agent, follow [docs/demo.md](docs/demo.md). Keep any personal vault outside this checkout.
 
-The recorded demo is already compiled. Query files `q-001` through `q-005` say `verdict: pass`. [docs/baseline/v0-2026-12-16.md](docs/baseline/v0-2026-12-16.md) still records those verdicts as unchecked. That file is the earlier measurement and was not rewritten.
+The recorded demo is already compiled. Query files `q-001` through `q-005` say `verdict: pass`. [docs/baseline/v0-2026-12-16.md](docs/baseline/v0-2026-12-16.md) keeps four records apart: the recovered pre-acceptance measurement (62 of 62 quote spans, 58 heading locators, 4 line spans, verdicts unchecked), the later q-005 evidence correction, the current check (64 of 64, 58 heading locators, 6 line spans), and the current human acceptance.
 
 ## What V0 does
 

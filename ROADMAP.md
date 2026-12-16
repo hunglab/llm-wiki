@@ -12,7 +12,7 @@ All milestones are planned. Use V0 during RAG study before expanding. Main plus 
 
 ## Status on 2026-12-16
 
-The gate table above is unchanged. A process exception is not a pass of that table. Current acceptance is below. [docs/baseline/v0-2026-12-16.md](docs/baseline/v0-2026-12-16.md) is the earlier public measurement, including unchecked verdicts, and was not rewritten.
+The gate table above is unchanged. A process exception is not a pass of that table. Current acceptance is below. [docs/baseline/v0-2026-12-16.md](docs/baseline/v0-2026-12-16.md) separates the recovered pre-acceptance measurement (62 of 62, verdicts unchecked), the q-005 evidence correction, the current 64 of 64 quote-span check, and the current human acceptance. The recovered file's historical wording does not split or pass the gate table.
 
 | Stage | What it requires | Status |
 |---|---|---|

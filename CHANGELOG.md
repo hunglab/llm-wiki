@@ -4,7 +4,7 @@
 
 ## [0.1.0] - 2026-12-16
 
-Release candidate on `release/v0.1.0`. The public five-query demo has human acceptance. The private baseline was accepted separately by the project owner, subject to the process exceptions in [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md). This entry is not an annotated tag and not a published GitHub release. [docs/baseline/v0-2026-12-16.md](docs/baseline/v0-2026-12-16.md) remains the pre-acceptance measurement.
+Release candidate on `release/v0.1.0`. The public five-query demo has human acceptance. The private baseline was accepted separately by the project owner, subject to the process exceptions in [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md). This entry is not an annotated tag and not a published GitHub release. [docs/baseline/v0-2026-12-16.md](docs/baseline/v0-2026-12-16.md) separates the recovered pre-acceptance measurement (62 of 62) from the later 64 of 64 check.
 
 ### Added
 
