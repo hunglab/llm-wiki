@@ -67,4 +67,22 @@ Create only needed files. Include source ID, version, raw locator, language, rev
 Quiz me, then propose study notes for review. Do not modify the wiki.
 ```
 
+### Review and save notes
+
+Use the [canonical template](templates/study-note.md) for each needed file. In the same study session, enter:
+
+```text
+Save today's study notes for review.
+```
+
+Resolve the active vault, paper or topic, sources and completed passes; summarize only useful material actually covered in the session. Propose content, paths and diffs without writing files. Use the raw paper stem for the directory; for multiple sources use a clear topic slug and list each source. Inspect existing files, skip duplicate content and propose reviewed updates rather than overwriting. If context, sources or vault identity are unclear, ask; never invent metadata.
+
+After reviewing, enter:
+
+```text
+Accept study notes.
+```
+
+Write only the approved proposal under outputs/study/ in the active vault, setting review_status: reviewed. If the proposal is unavailable or destination files changed, request a new review. Verify saved files and report paths. Reviewed means human-approved notes, not independently verified evidence. Do not change raw, wiki, index or log; never automatically ingest, commit or push.
+
 The tutor is a prompt convention, not a separate service. [Return to usage](README.md#daily-usage).

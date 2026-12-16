@@ -65,7 +65,17 @@ The agent reads the index, follows relevant links and checks raw evidence. Unsup
 
 ### 3. Study a paper
 
-> Study RAPTOR in Vietnamese. Start with Pass 1.
+Study by paper name, file path, or topic (these are not CLI commands):
+
+```text
+Study RAPTOR in Vietnamese. Start with Pass 1.
+Study raw/papers/2401.18059-raptor.md in Vietnamese. Start with Pass 1.
+Study Agent Memory Systems using the relevant sources in my wiki.
+```
+
+The agent resolves papers through the index, reads the source page and checks the raw paper. Paths are relative to the vault root; an un-ingested file can be studied directly without ingesting it. Ask for clarification if a name is ambiguous.
+
+At the end of a session, use `Save today's study notes for review.` to request proposed content and a destination in the active vault according to Research Reading. Review, then enter `Accept study notes.` to save; no automatic commit, push or ingest.
 
 Use [Research Reading](RESEARCH_READING.md) for the three passes, translations, exercises and quizzes. Save useful reviewed study outputs separately under `outputs/study/<paper-slug>/`; never automatically ingest them.
 
