@@ -1,7 +1,23 @@
 # Changelog
 
-## Unreleased
+## [Unreleased]
 
-- Established project documentation, agent contract, synthetic demo scaffold and evaluation plan.
-- Defined the V0 schema, page templates, and synthetic lint/safety fixtures. No sources ingested and no benchmark results.
-- No functional release or measured benchmark yet.
+## [0.1.0] - 2026-12-16
+
+Release candidate on `release/v0.1.0`. The public five-query demo has human acceptance. The private baseline was accepted separately by the project owner, subject to the process exceptions in [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md). This entry is not an annotated tag and not a published GitHub release. [docs/baseline/v0-2026-12-16.md](docs/baseline/v0-2026-12-16.md) separates the recovered pre-acceptance measurement (62 of 62) from the later 64 of 64 check.
+
+### Added
+
+- Synthetic public demo in `examples/demo-vault`: four fictional sources, one byte-identical duplicate, concept pages that keep an unresolved handling disagreement, five accepted queries (including abstention), and a demo lint report with no findings.
+- Reproduction guide (`docs/demo.md`), public baseline (`docs/baseline/v0-2026-12-16.md`), fixture lint record, and v0.1.0 release notes.
+- Project documentation, agent contract, schema, page templates, and planted lint fixtures.
+
+### Not in this version
+
+- No Python wiki engine, vector database, MCP server, Docker setup, or paid service.
+- No RAG comparison. Latency, tokens, and cost are N/A.
+- Quote-span checks are not citation-accuracy scores.
+- Private vault text is not included. The private baseline status above is the owner's report. This repository does not re-verify that vault.
+- Historical per-source reviewable diffs were not retained. That gap is a documented process exception, not a passed gate.
+- The six-hour implementation timebox was not measured. It is UNVERIFIED and is not estimated.
+- The experimental Mini Agent Harness is not included. It stays on its own branch.

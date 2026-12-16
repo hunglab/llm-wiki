@@ -1,6 +1,6 @@
 # Agent contract
 
-Read IMPLEMENTATION_PLAN.md before implementation. Executable V0 conventions are in [docs/schema.md](docs/schema.md). Inspect existing files, propose a minimal plan and wait for approval before coding. Implement only the approved milestone. Never fabricate results or release tags.
+Read IMPLEMENTATION_PLAN.md before implementation. Executable V0 conventions are in [docs/schema.md](docs/schema.md). The sanitized public demo lives in `examples/demo-vault`. Do not add private sources to it. Inspect existing files, propose a minimal plan and wait for approval before coding. Implement only the approved milestone. Never fabricate results or release tags.
 
 ## Vault operations
 

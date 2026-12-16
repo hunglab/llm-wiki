@@ -1,5 +1,14 @@
 # Implementation plan
 
+Release-candidate status, 2026-12-16: `release/v0.1.0` holds the public synthetic demo. The schedule and acceptance criteria below are unchanged. This banner does not mark that schedule passed. The private vault was not read or copied for this candidate.
+
+Four stages stay distinct. A later stage does not close an earlier one.
+
+- Private research baseline acceptance. The project owner accepted this stage outside this repository, subject to the process exceptions in [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md). This repository does not re-verify that vault. The six-hour clock in the schedule below was not measured and is UNVERIFIED.
+- Public synthetic demo acceptance. The fictional vault in `examples/demo-vault`. Human verdicts for q-001 through q-005 are `pass`. Historical per-source reviewable diffs were not retained. That gap is a documented process exception, not a passed gate. This stage does not stand in for the private baseline.
+- Release candidate preparation. This branch holds the demo for review.
+- Final release publication. An annotated tag and a public release. Not done.
+
 ## Mission and constraints
 
 Reproduce Karpathy's wiki in one day (360 minutes), dogfood during RAG study, then evolve into shared memory only when evidence warrants it. Local-first, no incremental hosting cost in V0; later total incremental budget $5–10/month. Use existing coding agent and Obsidian. No custom backend, vector DB, Docker, MCP, crawler or scheduling in V0. Private vault separate from public engine. Read AGENTS.md; propose plan and wait for approval before coding.
