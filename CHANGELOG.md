@@ -4,7 +4,12 @@
 
 ### Added
 
+- Study Workflow v0.2: concept and paper scope resolution, shared teaching and assessment rules, a generic learner-profile template, and deterministic checks in `checks/`. This is not the V1 reliability milestone.
 - English and Vietnamese root usage guides (`README.md`, `README.vi.md`) and Research Reading guides (`RESEARCH_READING.md`, `RESEARCH_READING.vi.md`), merged in [#3](https://github.com/hunglab/llm-wiki/pull/3) at `eb28600`. These files are on `main` after annotated tag `v0.1.0` (`d28e1c2`).
+
+### Changed
+
+- Study notes may include optional corrected-misconception and engineering-insight sections. Required fields, `outputs/study/`, and the save-then-accept flow are unchanged.
 
 ## [0.1.0] - 2026-12-16
 

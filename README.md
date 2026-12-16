@@ -27,7 +27,7 @@ These are natural-language prompts, not installed CLI commands. Ask the agent to
 | --- | --- |
 | `Ingest raw/notes/hybrid-search.md` | Add a source |
 | `Ask How does hybrid search work?` | Answer with evidence |
-| `Study RAPTOR. Pass 1.` | Learn a paper with a research tutor |
+| `Study RAG.` | Start a concept study |
 | `Check index` | Report catalog inconsistencies |
 | `Lint wiki` | Report integrity problems |
 
@@ -63,21 +63,37 @@ Ingest one source at a time; one source page and at most three concept/entity up
 
 The agent reads the index, follows relevant links and checks raw evidence. Unsupported answers abstain. Formal queries use the existing template and remain unchecked until human review. Accept the record before logging it.
 
-### 3. Study a paper
+### 3. Study
 
-Study by paper name, file path, or topic (these are not CLI commands):
+These prompts are enough. They are not CLI commands.
 
 ```text
-Study RAPTOR in Vietnamese. Start with Pass 1.
-Study raw/papers/2401.18059-raptor.md in Vietnamese. Start with Pass 1.
-Study Agent Memory Systems using the relevant sources in my wiki.
+Study RAG.
+Study src-003.
+Continue.
+I don't understand.
+Quiz me.
+Save today's study notes.
 ```
 
-The agent resolves papers through the index, reads the source page and checks the raw paper. Paths are relative to the vault root; an un-ingested file can be studied directly without ingesting it. Ask for clarification if a name is ambiguous.
+A topic or concept starts concept study at Pass 1: intuition and a mental model. A source ID, a source path, or a full paper title starts paper study and keeps the three-pass paper method. `Continue` resumes the active study. `I don't understand` reteaches the current point. `Quiz me` checks that unit after its prerequisites were taught. If a short name matches both a concept and a paper, the agent says which scope it chose.
 
-At the end of a session, use `Save today's study notes for review.` to request proposed content and a destination in the active vault according to Research Reading. Review, then enter `Accept study notes.` to save; no automatic commit, push or ingest.
+An explicit paper or path still works:
 
-Use [Research Reading](RESEARCH_READING.md) for the three passes, translations, exercises and quizzes. Save useful reviewed study outputs separately under `outputs/study/<paper-slug>/`; never automatically ingest them.
+```text
+Study RAPTOR. Pass 1.
+Study raw/papers/2401.18059-raptor.md in Vietnamese. Start with Pass 1.
+```
+
+The agent reads the index, the source or concept page, and the raw file. Paths are relative to the vault root. An un-ingested file can be studied without ingesting it. An unclear name gets a short question, not a guess.
+
+No learner profile is required. Defaults are concept-first, intuition before formalism, moderate length, one unit at a time, and two check questions after a unit. Copy [the profile template](templates/learner-profile.md) to `learner-profile.md` in a private vault to change language, depth, examples, diagrams, assessment, or note saving. Precedence is the current sentence, then a session override, then that file, then the defaults.
+
+`For this session, explain in English.` lasts for the session and does not edit the profile. `Update my learner profile` is a durable change. Keep a filled-in profile out of this public repository.
+
+`Save today's study notes.` proposes notes and a path under `outputs/study/` without writing. `Save today's study notes for review.` is the same request. Review, then enter `Accept study notes.` to save. No automatic commit, push, or ingest.
+
+The passes, teaching rules, and profile fields are in [Research Reading](RESEARCH_READING.md).
 
 ### 4. Keep the index accurate
 

@@ -15,7 +15,7 @@ sources:
 
 # Study topic
 
-<!-- Fill only relevant sections. Remove unused sections and comments. Use actual dates and source paths. For multiple sources add entries; never invent IDs or versions. Pass may be 1, 2, 3 or mixed. -->
+<!-- Fill only relevant sections. Remove unused sections and comments. Use actual dates and source paths. For multiple sources add entries; never invent IDs or versions. Pass may be 1, 2, 3 or mixed. Paper study and concept study use the same fields. Optional sections: Translation, Exercises and recall, Corrected misconceptions, Engineering insights, Next steps. -->
 
 ## Problem and prerequisites
 
@@ -36,6 +36,14 @@ sources:
 ## My understanding
 
 <!-- Only record what the learner actually expressed; do not attribute AI text to the learner. -->
+
+## Corrected misconceptions
+
+<!-- Optional. Only a misconception the learner actually stated, plus the correction. Do not invent one. -->
+
+## Engineering insights
+
+<!-- Optional. Practical implications. Label tutor explanation unless a source states the claim. -->
 
 ## Open questions and limitations
 
