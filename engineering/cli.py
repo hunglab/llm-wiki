@@ -15,6 +15,7 @@ from engineering.supervised import (
     LIMITATIONS,
     format_brief,
     format_handoff,
+    format_local_handoff,
     format_publish_prompt,
 )
 
@@ -253,10 +254,23 @@ def main(argv, stdin=None, stderr=None, isatty=None, executor=None, preflight_fn
         publish_confirmer=publish_confirmer if publish else None,
     )
     if not publish and report.get("state") in {"checked", "passed"}:
-        print(
-            format_handoff(report.get("head_sha", ""), report.get("base_sha", ""), report.get("diff", ""), report.get("gates", [])),
-            file=err,
-        )
+        if report.get("branch") or report.get("review_package"):
+            handoff = format_local_handoff(
+                report.get("head_sha", ""),
+                report.get("base_sha", ""),
+                report.get("diff", ""),
+                report.get("gates", []),
+                report.get("branch", ""),
+                report.get("review_package", ""),
+            )
+        else:
+            handoff = format_handoff(
+                report.get("head_sha", ""),
+                report.get("base_sha", ""),
+                report.get("diff", ""),
+                report.get("gates", []),
+            )
+        print(handoff, file=err)
     _emit(report)
     return 0 if report.get("state") in {"checked", "passed"} else 1
 

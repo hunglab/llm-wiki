@@ -1,6 +1,6 @@
 # Mini Agent Harness v0.1
 
-Experimental workflow runner, separate from the wiki engine. Code controls the workflow. The model edits and reviews. A person owns approval, publishing policy, and merges.
+Experimental prototype, separate from the wiki engine. It is not a production-ready autonomous or supervised harness. Code controls the workflow. The model edits and reviews. A person owns approval, publishing policy, and merges. Automated publication is disabled.
 
 No Grok execution, paid API client, extra subscription, automatic merge, or release tag. The private research wiki is out of scope. Git worktrees are not a security sandbox.
 
@@ -42,9 +42,9 @@ python3 -m engineering run path/to/task.json --supervised
 python3 -m engineering run path/to/task.json --supervised --publish
 ```
 
-`run` uses `cursor-agent`. It does not call an executable named `agent`. Unattended `run` is refused. `--supervised` is a terminal session: the owner sees the objective, allowed paths, base SHA, execution budget, and security limitations, then types the exact task digest. A missing confirmation or a non-interactive session is refused. The attempt budget stays at most three. Publishing is off unless `--publish` is present. `--no-publish` forces it off. `--publish` still stops before `git push` and asks for the exact head SHA and the exact base SHA on a second line. A mismatch cancels the push.
+`run` uses `cursor-agent`. It does not call an executable named `agent`. Unattended `run` is refused. `--supervised` is a terminal session: the owner sees the objective, allowed paths, base SHA, execution budget, and security limitations, then types the exact task digest. A missing confirmation or a non-interactive session is refused. The attempt budget stays at most three. Publishing is off unless `--publish` is present. `--no-publish` forces it off. Automated publication stays disabled: approval semantics, remote verification, and execution isolation are unresolved prerequisites for any future automated publisher. `--publish` still stops before `git push` and asks for the exact head SHA and the exact base SHA on a second line. A mismatch cancels the push. Do not use `--publish` while isolation is unverified.
 
-The worker runs in a new Git worktree at `base_sha` on `harness/<id>`. The reviewer is a second process with `--mode ask`, `--sandbox enabled`, and no `--resume`. A local task can reach `checked` after implementation and review. It cannot publish. Publishing requires an authenticated approval (`github_issue`, `github_pr`, or `task_commit` on `origin/main`), a required gate manifest, empirical sandbox observations, and an allowlisted remote `hunglab/llm-wiki`. The harness commits only allowed paths, pushes only `harness/WIKI-*`, and opens a draft with `gh pr create --repo hunglab/llm-wiki --draft`. The run is `passed` only when the named `unit` check is `SUCCESS` on that exact head SHA. An empty check list or a still-running check leaves the state `published_unverified`.
+The worker runs in a new Git worktree at `base_sha` on `harness/<id>`. The reviewer is a second process with `--mode ask`, `--sandbox enabled`, and no `--resume`. A local task can reach `checked` after implementation and review. The worktree is removed. A successful no-publish run keeps `harness/<id>` and writes a gitignored package at `engineering/reports/<id>-<head>.json` with the task digest, both SHAs, the diff, the gates, the reviewer verdict, the elapsed time, the attempt count, and the security limitations. Review that branch and package before doing anything else. The same task id cannot run again until the retained branch is deleted by hand. Publishing requires an authenticated approval (`github_issue`, `github_pr`, or `task_commit` on `origin/main`), a required gate manifest, empirical sandbox observations, and an allowlisted remote `hunglab/llm-wiki`. The harness commits only allowed paths, pushes only `harness/WIKI-*`, and opens a draft with `gh pr create --repo hunglab/llm-wiki --draft`. The run is `passed` only when the named `unit` check is `SUCCESS` on that exact head SHA. An empty check list or a still-running check leaves the state `published_unverified`.
 
 ## Gate statuses
 
@@ -64,3 +64,4 @@ Publishing also checks the fetch URL and the push URL, `origin/main` against the
 - Controller drift is reported and is not automatically reverted.
 - Raw model transcripts are not written into reports or pull requests.
 - Local JSON approval fields are not authenticated provenance.
+- Approval semantics, remote verification, and execution isolation are unresolved. They are prerequisites for any future automated publishing. A checked no-publish run is not an isolated run, and it is not a live pilot.

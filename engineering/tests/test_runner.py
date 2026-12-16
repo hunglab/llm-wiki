@@ -170,7 +170,10 @@ class RunnerTests(unittest.TestCase):
         self.assertNotIn("PASS", [item["status"] for item in report["gates"] if item["evidence"] == "not run"])
         self.assertTrue(report["head_sha"])
         subprocess.check_call(["git", "cat-file", "-e", report["head_sha"]], cwd=root)
-        self.assertNotIn("harness/WIKI-001", subprocess.check_output(["git", "branch"], cwd=root, text=True))
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "refs/heads/harness/WIKI-001"], cwd=root, text=True).strip(),
+            report["head_sha"],
+        )
         self.assertEqual((root / "README.md").read_text(encoding="utf-8"), "hello\n")
 
     def test_publish_after_verification(self):

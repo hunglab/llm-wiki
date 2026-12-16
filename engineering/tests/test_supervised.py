@@ -193,6 +193,84 @@ class RunTests(unittest.TestCase):
         self.assertIn("release tags", blob)
         self.assertIn("not an evaluation result", blob)
 
+    def test_checked_no_publish_keeps_the_branch_and_review_package(self):
+        root, sha = self.repo()
+        sample = task(sha)
+        report = run(
+            sample,
+            root,
+            edit_readme,
+            passing_review,
+            publish=False,
+            supervised=True,
+            interactive=True,
+            confirmation=task_digest(sample),
+        )
+        self.assertEqual(report["state"], "checked")
+        self.assertEqual(report["publish_url"], "")
+        self.assertEqual(report["branch"], "harness/WIKI-001")
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "refs/heads/harness/WIKI-001"], cwd=root, text=True).strip(),
+            report["head_sha"],
+        )
+        self.assertTrue(report["review_package"].startswith("engineering/reports/"))
+        package = root / report["review_package"]
+        self.assertTrue(package.is_file())
+        body = json.loads(package.read_text(encoding="utf-8"))
+        self.assertEqual(set(body), {
+            "attempts_used",
+            "base_sha",
+            "diff",
+            "elapsed_seconds",
+            "gates",
+            "head_sha",
+            "limitations",
+            "reviewer_verdict",
+            "task_digest",
+        })
+        self.assertEqual(body["task_digest"], task_digest(sample))
+        self.assertEqual(body["base_sha"], sha)
+        self.assertEqual(body["head_sha"], report["head_sha"])
+        self.assertIn("harness note", body["diff"])
+        self.assertEqual(body["reviewer_verdict"]["verdict"], "PASS")
+        self.assertEqual(body["attempts_used"], 1)
+        self.assertGreaterEqual(body["elapsed_seconds"], 0)
+        self.assertTrue(any(item["name"] == "review" and item["status"] == "PASS" for item in body["gates"]))
+        self.assertIn("not an isolated run", " ".join(body["limitations"]))
+        self.assertIn("Automated publication is disabled", " ".join(body["limitations"]))
+        self.assertNotIn("subtype", package.read_text(encoding="utf-8"))
+        ignore = Path(__file__).resolve().parents[2] / ".gitignore"
+        self.assertIn("engineering/reports/", ignore.read_text(encoding="utf-8"))
+        listed = subprocess.run(
+            ["git", "check-ignore", "-q", report["review_package"]],
+            cwd=ignore.parent,
+            check=False,
+        )
+        self.assertEqual(listed.returncode, 0)
+
+    def test_unsuccessful_run_drops_the_branch_and_skips_the_package(self):
+        root, sha = self.repo()
+        sample = task(sha, max_attempts=1)
+
+        def worker(*_args):
+            return Result(1, False, "", "")
+
+        report = run(
+            sample,
+            root,
+            worker,
+            passing_review,
+            publish=False,
+            supervised=True,
+            interactive=True,
+            confirmation=task_digest(sample),
+        )
+        self.assertNotEqual(report["state"], "checked")
+        self.assertEqual(report["review_package"], "")
+        self.assertEqual(report["branch"], "")
+        self.assertNotIn("harness/WIKI-001", subprocess.check_output(["git", "branch"], cwd=root, text=True))
+        self.assertFalse((root / "engineering" / "reports").exists())
+
     def test_publication_mismatch_cancels_the_push(self):
         root, sha = self.repo()
         sample = authorize(task(sha))
@@ -412,6 +490,8 @@ class CliTests(unittest.TestCase):
             return {
                 "state": "checked",
                 "execution": "supervised",
+                "branch": "harness/WIKI-001",
+                "review_package": "engineering/reports/WIKI-001-" + ("c" * 40) + ".json",
                 "head_sha": "c" * 40,
                 "base_sha": sample["base_sha"],
                 "diff": "harness note\n",
@@ -435,6 +515,10 @@ class CliTests(unittest.TestCase):
         self.assertIn("Execution stopped before git push.", err)
         self.assertIn("c" * 40, err)
         self.assertIn("harness note", err)
+        self.assertIn("Local branch retained: harness/WIKI-001", err)
+        self.assertIn("engineering/reports/WIKI-001-" + ("c" * 40) + ".json", err)
+        self.assertIn("Automated publication is disabled", err)
+        self.assertIn("manual follow-up", err)
 
         def publishing(*_args, **kwargs):
             typed = kwargs["publish_confirmer"]("d" * 40, sample["base_sha"], "diff body", [gate("review", "PASS", "ok")])

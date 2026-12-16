@@ -3,6 +3,7 @@
 Trusted checks run in this process. The worker's directory is not a sandbox.
 """
 import hashlib
+import json
 import os
 import py_compile
 import shutil
@@ -10,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from engineering.adapters import command
@@ -376,6 +378,56 @@ def review_prompt(task, base):
     return "\n".join(lines)
 
 
+def _review_record(payload):
+    if not isinstance(payload, dict):
+        return None
+    criteria = []
+    for item in payload.get("criteria") or []:
+        if not isinstance(item, dict):
+            continue
+        criteria.append({
+            "id": str(item.get("id", "")),
+            "status": str(item.get("status", "")),
+            "evidence": redact(str(item.get("evidence", ""))),
+        })
+    blockers = payload.get("blockers") or []
+    return {
+        "verdict": str(payload.get("verdict", "")),
+        "criteria": criteria,
+        "blockers": [redact(str(item)) for item in blockers],
+    }
+
+
+def _package_name(task_id, head):
+    prefix, _, suffix = (task_id or "").partition("-")
+    if prefix != "WIKI" or not suffix.isdigit():
+        raise RuntimeError("refusing to persist a review package for this task")
+    if len(head) != 40 or any(char not in "0123456789abcdef" for char in head):
+        raise RuntimeError("refusing to persist a review package without a head SHA")
+    return task_id + "-" + head + ".json"
+
+
+def persist_review_package(repo, report):
+    """Write the local review package. The directory is gitignored."""
+    name = _package_name(report.get("task_id") or "", report.get("head_sha") or "")
+    directory = Path(repo) / "engineering" / "reports"
+    directory.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "task_digest": report.get("task_digest") or "",
+        "base_sha": report.get("base_sha") or "",
+        "head_sha": report.get("head_sha") or "",
+        "diff": report.get("diff") or "",
+        "gates": report.get("gates") or [],
+        "reviewer_verdict": report.get("reviewer_verdict"),
+        "elapsed_seconds": report.get("elapsed_seconds"),
+        "attempts_used": report.get("attempts_used"),
+        "limitations": report.get("limitations") or [],
+    }
+    path = directory / name
+    path.write_text(redact(json.dumps(payload, indent=2, sort_keys=True) + "\n"), encoding="utf-8")
+    return "engineering/reports/" + name
+
+
 def render_body(task, outcome, head, gates):
     rows = [
         "## Harness report",
@@ -463,6 +515,8 @@ def execute(
     used = 0
     confirmed = False
     diff_text = ""
+    started = time.monotonic()
+    reviewer_record = None
 
     def finish(state):
         present = {item["name"] for item in gates}
@@ -473,19 +527,28 @@ def execute(
         base = task.get("base_sha") if isinstance(task, dict) and isinstance(task.get("base_sha"), str) else ""
         if len(base) != 40:
             base = ""
+        try:
+            digest = task_digest(task) if isinstance(task, dict) else ""
+        except (TypeError, ValueError, KeyError):
+            digest = ""
         sandbox_status = next((item["status"] for item in gates if item["name"] == "sandbox_enforcement"), "")
         execution = classify_execution(state, confirmed, sandbox_status)
         if execution == "isolated" and sandbox_status != "PASS":
             execution = "supervised" if confirmed else "blocked"
         return {
             "task_id": task_id,
+            "task_digest": digest,
             "state": state,
             "execution": execution,
+            "branch": branch if keep_branch else "",
             "base_sha": base,
             "head_sha": head_sha,
             "attempts_used": used,
+            "elapsed_seconds": round(time.monotonic() - started, 3),
             "attempts": attempts,
             "gates": gates,
+            "reviewer_verdict": reviewer_record,
+            "review_package": "",
             "limitations": limitations,
             "publish_url": url,
             "diff": diff_text,
@@ -676,6 +739,7 @@ def execute(
                     break
                 machine.move("repair")
                 continue
+            reviewer_record = _review_record(payload)
             passed = {
                 "changed": changed,
                 "syntax": syntax,
@@ -725,7 +789,10 @@ def execute(
             gates.append(gate("publish", "NOT_APPLICABLE", "publish disabled"))
             gates.append(gate("ci", "NOT_APPLICABLE", "publish disabled"))
             machine.move("done")
-            return finish("checked")
+            keep_branch = True
+            report = finish("checked")
+            report["review_package"] = persist_review_package(repo, report)
+            return report
         by_name = {item["name"]: item["status"] for item in gates}
         if by_name.get("approval_provenance") != "PASS" or by_name.get("sandbox_enforcement") != "PASS":
             gates.append(gate("publish", "FAIL", "approval or sandbox evidence blocked publishing"))

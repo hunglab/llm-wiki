@@ -8,6 +8,7 @@ LIMITATIONS = (
     "Unattended execution is disabled.",
     "The harness does not merge and does not create release tags.",
     "Publishing requires a second confirmation of the exact head SHA and the exact base SHA.",
+    "Automated publication is disabled until approval semantics, remote verification, and execution isolation are resolved.",
     "A structural wiki check is not an evaluation result.",
 )
 REPORT_LIMITATIONS = tuple(item for item in LIMITATIONS if item != UNVERIFIED)
@@ -82,6 +83,16 @@ def format_handoff(head, base, diff, gates):
         "Publication is separate. Nothing has been pushed.",
     ])
     return "\n".join(lines)
+
+
+def format_local_handoff(head, base, diff, gates, branch, package):
+    return "\n".join([
+        format_handoff(head, base, diff, gates),
+        "Local branch retained: " + (branch or ""),
+        "Review package: " + (package or ""),
+        "Review the retained branch and the package locally. Publishing is a manual follow-up.",
+        "Automated publication is disabled until approval semantics, remote verification, and execution isolation are resolved.",
+    ])
 
 
 def format_publish_prompt(head, base, diff, gates):
