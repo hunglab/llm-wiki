@@ -25,6 +25,7 @@ def task(**overrides):
             {"id": "AC-2", "statement": "The diff is non-empty", "check": "diff_nonempty"},
         ],
         "scope": {"allowed": ["README.md"]},
+        "gates": {"required": ["harness_unit"]},
         "timeout_seconds": 60,
         "max_attempts": 3,
     }

@@ -13,11 +13,15 @@ import tempfile
 from pathlib import Path
 
 from engineering.adapters import command
+from engineering.approval import provenance_gate
 from engineering.gates import gate
 from engineering.protocol import is_protected, under, validate
 from engineering.redact import findings, redact
 from engineering.review import parse_review
+from engineering.sandbox_probe import evaluate_sandbox
 
+HARNESS_ROOT = Path(__file__).resolve().parents[1]
+SENSITIVE_ENV = {"CURSOR_API_KEY", "SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN"}
 GATE_NAMES = (
     "contract",
     "base_sha",
@@ -34,6 +38,10 @@ GATE_NAMES = (
     "review",
     "reviewer_workspace",
     "commit",
+    "approval_provenance",
+    "sandbox_enforcement",
+    "harness_unit",
+    "wiki_integrity",
     "publish",
     "ci",
 )
@@ -69,7 +77,7 @@ class Result:
         self.stderr = stderr or ""
 
 
-def run_bounded(cmd, cwd, timeout):
+def run_bounded(cmd, cwd, timeout, env=None):
     if isinstance(cmd, str) or not isinstance(cmd, list) or not cmd:
         raise ValueError("command must be an argv list")
     proc = subprocess.Popen(
@@ -79,6 +87,7 @@ def run_bounded(cmd, cwd, timeout):
         stderr=subprocess.PIPE,
         text=True,
         start_new_session=True,
+        env=env,
     )
     try:
         out, err = proc.communicate(timeout=timeout)
@@ -90,9 +99,27 @@ def run_bounded(cmd, cwd, timeout):
     return Result(proc.returncode if proc.returncode is not None else -1, timed_out, (out or "")[:1_000_000], (err or "")[:1_000_000])
 
 
+def worker_env(base=None):
+    env = dict(os.environ if base is None else base)
+    for key in list(env):
+        upper = key.upper()
+        if (
+            upper in SENSITIVE_ENV
+            or upper.startswith(("GH_", "GITHUB_", "AWS_", "SSH_"))
+            or upper.endswith("_TOKEN")
+            or upper.endswith("_SECRET")
+            or "PASSWORD" in upper
+            or "PRIVATE_KEY" in upper
+        ):
+            del env[key]
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GH_PROMPT_DISABLED"] = "1"
+    return env
+
+
 def cursor_worker(review=False):
     def run(workspace, prompt, timeout):
-        return run_bounded(command("cursor", workspace, prompt, review=review), workspace, timeout)
+        return run_bounded(command("cursor", workspace, prompt, review=review), workspace, timeout, env=worker_env())
     return run
 
 
@@ -204,7 +231,9 @@ def tree_snapshot(work):
     status = git(work, ["status", "--porcelain=v1", "-uall", "--ignored"], check=False).stdout
     diff = git(work, ["diff", "HEAD"], check=False).stdout
     digest = hashlib.sha256()
-    for rel in sorted(_lines(git(work, ["ls-files", "--others", "-i", "--exclude-standard"], check=False))):
+    rels = set(_lines(git(work, ["ls-files", "--others", "--exclude-standard"], check=False)))
+    rels.update(_lines(git(work, ["ls-files", "--others", "-i", "--exclude-standard"], check=False)))
+    for rel in sorted(rels):
         path = Path(work) / rel
         digest.update(rel.encode())
         if path.is_symlink():
@@ -212,6 +241,51 @@ def tree_snapshot(work):
         elif path.is_file():
             digest.update(path.read_bytes()[:1_000_000])
     return status + "\n" + diff + "\n" + digest.hexdigest()
+
+
+def default_gate_runner(name, _controller):
+    if name != "harness_unit":
+        return None
+    if not (HARNESS_ROOT / "engineering" / "tests").is_dir():
+        return Result(1, False, "", "absent")
+    return run_bounded(
+        [sys.executable, "-m", "unittest", "discover", "-s", "engineering/tests"],
+        HARNESS_ROOT,
+        300,
+        env=worker_env(),
+    )
+
+
+def manifest_gates(task, gate_runner=None):
+    runner = gate_runner or default_gate_runner
+    required = set(task["gates"]["required"])
+    results = []
+    for name in ("harness_unit", "wiki_integrity"):
+        if name not in required:
+            results.append(gate(name, "NOT_APPLICABLE", "not required by the trusted manifest"))
+            continue
+        if name == "wiki_integrity":
+            results.append(gate("wiki_integrity", "NOT_IMPLEMENTED", "wiki integrity gate has no trusted implementation"))
+            continue
+        if not (HARNESS_ROOT / "engineering" / "tests").is_dir():
+            results.append(gate("harness_unit", "FAIL", "trusted harness tests are absent from the controller"))
+            continue
+        try:
+            result = runner(name, str(HARNESS_ROOT))
+        except Exception:
+            result = None
+        if result is None:
+            results.append(gate("harness_unit", "NOT_IMPLEMENTED", "trusted harness tests were not executed"))
+        elif result.timed_out or result.returncode != 0:
+            results.append(gate("harness_unit", "FAIL", "trusted harness tests failed"))
+        else:
+            results.append(gate("harness_unit", "PASS", "controller harness tests passed"))
+    return results
+
+
+def _required_ok(task, items):
+    by_name = {item["name"]: item["status"] for item in items}
+    return all(by_name.get(name) == "PASS" for name in task["gates"]["required"])
 
 
 def current_branch(work):
@@ -327,15 +401,17 @@ def _outside_repo(child, parent):
         raise RuntimeError("worktree is inside the controller checkout")
 
 
-def execute(task, repo, worker, reviewer, publisher=None, publish=False):
+def execute(task, repo, worker, reviewer, publisher=None, publish=False, gate_runner=None, approval_lookup=None, sandbox_evidence=None):
     machine = Machine()
     gates = []
     attempts = []
     limitations = [
         "Git worktrees are not a security sandbox.",
+        "The controller fingerprint detects changes after the fact. It is not a filesystem boundary.",
         "The harness does not merge and does not create release tags.",
-        "Sandbox enforcement is the Cursor flag plus post-run checks. A flag is not proof that the sandbox held.",
+        "A sandbox flag or config value is not evidence that the sandbox held.",
         "Controller drift is reported and not automatically reverted.",
+        "Local JSON approval is unauthenticated until provenance is verified.",
     ]
     repo = Path(repo).resolve()
     outcome = "failed"
@@ -573,17 +649,36 @@ def execute(task, repo, worker, reviewer, publisher=None, publish=False):
             machine.move("failed")
             return finish("blocked")
         gates.append(gate("commit", "PASS", head_sha))
+        produced = manifest_gates(task, gate_runner)
+        gates.extend(produced)
+        gates.append(provenance_gate(task, repo, approval_lookup))
+        if publish:
+            gates.append(evaluate_sandbox(sandbox_evidence))
+        else:
+            gates.append(gate("sandbox_enforcement", "NOT_APPLICABLE", "publish disabled"))
         machine.move("publish")
+        if not _required_ok(task, produced):
+            gates.append(gate("publish", "FAIL", "required trusted gates did not pass"))
+            gates.append(gate("ci", "NOT_APPLICABLE", "publish blocked"))
+            machine.move("failed")
+            return finish("blocked")
         if not publish:
             gates.append(gate("publish", "NOT_APPLICABLE", "publish disabled"))
             gates.append(gate("ci", "NOT_APPLICABLE", "publish disabled"))
             machine.move("done")
-            return finish("passed")
+            return finish("checked")
+        by_name = {item["name"]: item["status"] for item in gates}
+        if by_name.get("approval_provenance") != "PASS" or by_name.get("sandbox_enforcement") != "PASS":
+            gates.append(gate("publish", "FAIL", "approval or sandbox evidence blocked publishing"))
+            gates.append(gate("ci", "NOT_APPLICABLE", "publish blocked"))
+            machine.move("failed")
+            return finish("blocked")
         body = render_body(task, "published", head_sha, gates)
         ctx = {
             "controller": str(repo),
             "worktree": str(work),
             "branch": branch,
+            "head_sha": head_sha,
             "title": "[harness] " + task["id"],
             "body": body,
         }
@@ -612,11 +707,11 @@ def execute(task, repo, worker, reviewer, publisher=None, publish=False):
             ci_status, ci_evidence = "NOT_IMPLEMENTED", "unrecognized CI status"
         gates.append(gate("ci", ci_status, ci_evidence))
         machine.move("done")
-        if ci_status == "FAIL":
-            return finish("blocked")
-        if ci_status in {"PASS", "NOT_APPLICABLE"}:
+        if ci_status == "PASS":
             return finish("passed")
-        return finish("published_unverified")
+        if ci_status == "PENDING" or str(ci_evidence).startswith("no checks"):
+            return finish("published_unverified")
+        return finish("blocked")
     finally:
         if created and work is not None:
             git(repo, ["worktree", "remove", "--force", str(work)], check=False)

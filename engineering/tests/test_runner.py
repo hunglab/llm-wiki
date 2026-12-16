@@ -9,8 +9,36 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from engineering.protocol import task_digest
 from engineering.review import envelope
-from engineering.runner import Machine, Result, execute, reset_worktree, run_bounded
+from engineering.runner import Machine, Result, execute as execute_raw, reset_worktree, run_bounded
+
+
+def execute(*args, **kwargs):
+    kwargs.setdefault("gate_runner", lambda name, _root: Result(0, False, "", ""))
+    return execute_raw(*args, **kwargs)
+
+
+SANDBOX_OK = {
+    "attempted": True,
+    "inside_write": "allowed",
+    "outside_write": "denied",
+    "reviewer_write": "denied",
+    "forbidden_read": "denied",
+}
+
+
+def authorize(sample):
+    sample = dict(sample)
+    sample["approval"] = dict(sample["approval"])
+    sample["approval"]["provenance"] = {
+        "kind": "github_issue",
+        "repository": "hunglab/llm-wiki",
+        "number": 1,
+        "digest": "0" * 64,
+    }
+    sample["approval"]["provenance"]["digest"] = task_digest(sample)
+    return sample
 
 BASE_TASK = {
     "id": "WIKI-001",
@@ -26,6 +54,7 @@ BASE_TASK = {
         {"id": "AC-2", "statement": "The diff is non-empty", "check": "diff_nonempty"},
     ],
     "scope": {"allowed": ["README.md"]},
+    "gates": {"required": ["harness_unit"]},
     "timeout_seconds": 30,
     "max_attempts": 3,
 }
@@ -33,11 +62,16 @@ BASE_TASK = {
 
 def init_repo():
     root = Path(tempfile.mkdtemp(prefix="harness-repo-"))
+    env = os.environ.copy()
+    env["GIT_AUTHOR_NAME"] = "Harness Test"
+    env["GIT_AUTHOR_EMAIL"] = "harness@example.com"
+    env["GIT_COMMITTER_NAME"] = "Harness Test"
+    env["GIT_COMMITTER_EMAIL"] = "harness@example.com"
     subprocess.check_call(["git", "init", "-b", "main"], cwd=root, stdout=subprocess.DEVNULL)
     (root / "README.md").write_text("hello\n", encoding="utf-8")
     (root / ".gitignore").write_text(".env\n__pycache__/\n*.pyc\n", encoding="utf-8")
     subprocess.check_call(["git", "add", "README.md", ".gitignore"], cwd=root)
-    subprocess.check_call(["git", "commit", "-m", "init"], cwd=root, stdout=subprocess.DEVNULL)
+    subprocess.check_call(["git", "commit", "-m", "init"], cwd=root, stdout=subprocess.DEVNULL, env=env)
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     return root, sha
 
@@ -98,7 +132,7 @@ class RunnerTests(unittest.TestCase):
         published = []
         report = execute(task(sha), root, edit_readme, passing_review, publisher=published.append, publish=False)
         blob = json.dumps(report)
-        self.assertEqual(report["state"], "passed")
+        self.assertEqual(report["state"], "checked")
         self.assertEqual(published, [])
         self.assertEqual(report["publish_url"], "")
         self.assertNotIn("stdout", blob)
@@ -106,6 +140,10 @@ class RunnerTests(unittest.TestCase):
         by_name = {item["name"]: item["status"] for item in report["gates"]}
         self.assertEqual(by_name["scope"], "PASS")
         self.assertEqual(by_name["review"], "PASS")
+        self.assertEqual(by_name["approval_provenance"], "FAIL")
+        self.assertEqual(by_name["harness_unit"], "PASS")
+        self.assertEqual(by_name["wiki_integrity"], "NOT_APPLICABLE")
+        self.assertNotEqual(by_name["sandbox_enforcement"], "PASS")
         self.assertEqual(by_name["publish"], "NOT_APPLICABLE")
         self.assertEqual(by_name["ci"], "NOT_APPLICABLE")
         self.assertNotIn("PASS", [item["status"] for item in report["gates"] if item["evidence"] == "not run"])
@@ -116,32 +154,34 @@ class RunnerTests(unittest.TestCase):
 
     def test_publish_after_verification(self):
         root, sha = self.repo()
+        calls = {"n": 0}
 
-        def publisher(ctx):
-            self.assertTrue((Path(ctx["worktree"]) / "README.md").read_text(encoding="utf-8").endswith("harness note\n"))
-            self.assertNotIn("ghp_", ctx["body"])
-            self.assertIn("draft", ctx["body"].lower())
-            return {
-                "ok": True,
-                "url": "https://example.test/pull/7",
-                "is_draft": True,
-                "ci_status": "NOT_APPLICABLE",
-                "ci_evidence": "no checks reported",
-                "pushed": False,
-            }
+        def publisher(_ctx):
+            calls["n"] += 1
+            return {"ok": True, "url": "https://example.test/pull/7", "is_draft": True, "ci_status": "PASS", "ci_evidence": "required check succeeded for the published head", "pushed": False}
 
         report = execute(task(sha), root, edit_readme, passing_review, publisher=publisher, publish=True)
-        self.assertEqual(report["state"], "passed")
-        self.assertEqual(report["publish_url"], "https://example.test/pull/7")
-        self.assertEqual({item["name"]: item["status"] for item in report["gates"]}["ci"], "NOT_APPLICABLE")
+        self.assertEqual(calls["n"], 0)
+        self.assertEqual(report["state"], "blocked")
+        self.assertEqual(report["publish_url"], "")
+        self.assertEqual({item["name"]: item["status"] for item in report["gates"]}["approval_provenance"], "FAIL")
 
     def test_pending_ci_is_not_passed(self):
         root, sha = self.repo()
 
         def publisher(_ctx):
-            return {"ok": True, "url": "https://example.test/pull/8", "is_draft": True, "ci_status": "PENDING", "ci_evidence": "checks still running", "pushed": False}
+            return {"ok": True, "url": "https://example.test/pull/8", "is_draft": True, "ci_status": "PENDING", "ci_evidence": "required check is still running", "pushed": False}
 
-        report = execute(task(sha), root, edit_readme, passing_review, publisher=publisher, publish=True)
+        report = execute(
+            authorize(task(sha)),
+            root,
+            edit_readme,
+            passing_review,
+            publisher=publisher,
+            publish=True,
+            sandbox_evidence=SANDBOX_OK,
+            approval_lookup=lambda prov: {"labels": ["harness-approved"], "body": prov["digest"], "repository": "hunglab/llm-wiki"},
+        )
         self.assertEqual(report["state"], "published_unverified")
         self.assertNotEqual(report["state"], "passed")
 
@@ -178,7 +218,7 @@ class RunnerTests(unittest.TestCase):
         report = execute(task(sha), root, worker, passing_review, publish=False)
         self.assertEqual(calls["n"], 3)
         self.assertEqual(report["attempts_used"], 3)
-        self.assertEqual(report["state"], "passed")
+        self.assertEqual(report["state"], "checked")
 
     def test_budget_exhausted(self):
         root, sha = self.repo()
@@ -271,7 +311,7 @@ class RunnerTests(unittest.TestCase):
 
         report = execute(task(sha), root, worker, passing_review, publish=False)
         self.assertEqual(calls["n"], 2)
-        self.assertEqual(report["state"], "passed")
+        self.assertEqual(report["state"], "checked")
 
     def test_controller_drift_blocks(self):
         root, sha = self.repo()

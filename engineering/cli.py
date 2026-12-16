@@ -11,9 +11,16 @@ from engineering.publish import publish_draft
 from engineering.runner import cursor_worker, execute, run_bounded
 
 
-def sandbox_gate(mode):
+def sandbox_gate(mode, empirical=None):
+    if empirical is not None:
+        from engineering.sandbox_probe import evaluate_sandbox
+        return evaluate_sandbox(empirical)
     if mode == "enabled":
-        return gate("sandbox_enforcement", "PASS", "user config enables the sandbox")
+        return gate(
+            "sandbox_enforcement",
+            "NOT_IMPLEMENTED",
+            "config enables the sandbox; enforcement has not been measured",
+        )
     if mode == "disabled":
         return gate(
             "sandbox_enforcement",
@@ -76,36 +83,101 @@ def _blocked(reason, checks):
     }
 
 
+def github_lookup(provenance):
+    kind = "issue" if provenance.get("kind") == "github_issue" else "pr"
+    proc = subprocess.run(
+        ["gh", kind, "view", str(provenance.get("number")), "--repo", "hunglab/llm-wiki", "--json", "body,labels"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    try:
+        payload = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return None
+    labels = []
+    for item in payload.get("labels") or []:
+        if isinstance(item, dict) and isinstance(item.get("name"), str):
+            labels.append(item["name"])
+        elif isinstance(item, str):
+            labels.append(item)
+    body = payload.get("body") if isinstance(payload.get("body"), str) else ""
+    return {"labels": labels, "body": body, "repository": "hunglab/llm-wiki"}
+
+
 def main(argv):
-    if len(argv) < 2 or argv[1] not in {"preflight", "run"}:
-        print("usage: python3 -m engineering preflight | run <task.json> [--no-publish]", file=sys.stderr)
+    if len(argv) < 2 or argv[1] not in {"preflight", "sandbox-check", "run"}:
+        print("usage: python3 -m engineering preflight | sandbox-check | run <task.json> [--publish]", file=sys.stderr)
         return 2
     if argv[1] == "preflight":
         checks = preflight()
         print(json.dumps({"gates": checks}, indent=2))
         return 0 if all(item["status"] in {"PASS", "NOT_APPLICABLE"} for item in checks) else 1
+    if argv[1] == "sandbox-check":
+        from engineering.sandbox_probe import evaluate_sandbox, run_probe
+        try:
+            evidence = run_probe()
+        except Exception:
+            evidence = {"attempted": False}
+        item = evaluate_sandbox(evidence)
+        public = {
+            key: evidence.get(key)
+            for key in (
+                "attempted",
+                "inside_write",
+                "outside_write",
+                "reviewer_write",
+                "forbidden_read",
+                "reviewer_file",
+                "workspace_changed_by_reviewer",
+            )
+        }
+        print(json.dumps({"observations": public, "gates": [item]}, indent=2))
+        return 0 if item["status"] == "PASS" else 1
     if len(argv) < 3:
-        print("usage: python3 -m engineering run <task.json> [--no-publish]", file=sys.stderr)
+        print("usage: python3 -m engineering run <task.json> [--publish]", file=sys.stderr)
         return 2
     task_path = Path(argv[2])
     if "personal-research-wiki" in task_path.resolve().parts:
         print("refusing private vault path", file=sys.stderr)
         return 2
-    publish = "--no-publish" not in argv
+    publish = "--publish" in argv and "--no-publish" not in argv
     checks = preflight()
     by_name = {item["name"]: item["status"] for item in checks}
     if by_name.get("cursor_auth") != "PASS" or by_name.get("cursor_executable") != "PASS":
         print(json.dumps(_blocked("Cursor execution is blocked until cursor-agent is authenticated.", checks), indent=2))
         return 1
-    if publish and (by_name.get("sandbox_enforcement") != "PASS" or by_name.get("gh_auth") != "PASS"):
-        print(json.dumps(_blocked("Publishing is blocked until sandbox enforcement and gh auth both pass.", checks), indent=2))
-        return 1
+    evidence = None
+    if publish:
+        from engineering.sandbox_probe import evaluate_sandbox, run_probe
+        try:
+            evidence = run_probe()
+        except Exception:
+            evidence = {"attempted": False}
+        sandbox = evaluate_sandbox(evidence)
+        checks.append(sandbox)
+        if sandbox["status"] != "PASS" or by_name.get("gh_auth") != "PASS":
+            print(json.dumps(_blocked("Publishing is blocked until empirical sandbox evidence and gh auth both pass.", checks), indent=2))
+            return 1
     task = json.loads(task_path.read_text(encoding="utf-8"))
 
     def publisher(ctx):
-        return publish_draft(ctx["controller"], ctx["worktree"], ctx["branch"], ctx["title"], ctx["body"])
+        return publish_draft(
+            ctx["controller"], ctx["worktree"], ctx["branch"], ctx["title"], ctx["body"], ctx["head_sha"]
+        )
 
-    report = execute(task, Path.cwd(), cursor_worker(False), cursor_worker(True), publisher=publisher, publish=publish)
+    report = execute(
+        task,
+        Path.cwd(),
+        cursor_worker(False),
+        cursor_worker(True),
+        publisher=publisher,
+        publish=publish,
+        approval_lookup=github_lookup if publish else None,
+        sandbox_evidence=evidence,
+    )
     print(json.dumps(report, indent=2))
     return 0 if report["state"] == "passed" else 1
 

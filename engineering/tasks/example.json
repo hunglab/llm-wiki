@@ -12,6 +12,7 @@
     {"id": "AC-1", "statement": "Fixture criterion for the reviewer", "check": "reviewer"}
   ],
   "scope": {"allowed": ["README.md"]},
+  "gates": {"required": ["harness_unit"]},
   "timeout_seconds": 60,
   "max_attempts": 1
 }

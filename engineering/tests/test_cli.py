@@ -18,7 +18,8 @@ class CliBoundaryTests(unittest.TestCase):
         self.assertNotEqual(item["status"], "PASS")
 
     def test_enabled_sandbox(self):
-        self.assertEqual(sandbox_gate("enabled")["status"], "PASS")
+        self.assertEqual(sandbox_gate("enabled")["status"], "NOT_IMPLEMENTED")
+        self.assertNotEqual(sandbox_gate("enabled")["status"], "PASS")
 
     def test_unknown_sandbox(self):
         self.assertEqual(sandbox_gate(None)["status"], "NOT_IMPLEMENTED")

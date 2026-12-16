@@ -5,11 +5,13 @@ from pathlib import Path
 BYPASS = {"--force", "--approve-mcps", "--yolo", "--always-approve"}
 
 
-def command(provider, workspace, prompt, review=False, executable=None):
+def command(provider, workspace, prompt, review=False, executable=None, output_format="json"):
     if provider == "grok":
         raise RuntimeError("Grok execution is disabled")
     if provider != "cursor":
         raise ValueError("Unknown provider")
+    if output_format not in {"json", "stream-json"}:
+        raise ValueError("Invalid output format")
     if not isinstance(prompt, str) or not prompt.strip() or "\x00" in prompt:
         raise ValueError("Invalid prompt")
     if executable is None:
@@ -22,7 +24,7 @@ def command(provider, workspace, prompt, review=False, executable=None):
         executable,
         "--print",
         "--output-format",
-        "json",
+        output_format,
         "--sandbox",
         "enabled",
         "--workspace",

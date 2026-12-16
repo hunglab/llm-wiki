@@ -37,24 +37,26 @@ From the repository root:
 python3 engineering/protocol.py engineering/tasks/example.json
 python3 -m unittest discover -s engineering/tests -v
 python3 -m engineering preflight
+python3 -m engineering sandbox-check
 python3 -m engineering run path/to/task.json
-python3 -m engineering run path/to/task.json --no-publish
+python3 -m engineering run path/to/task.json --publish
 ```
 
-`run` uses `cursor-agent`. It does not call an executable named `agent`.
+`run` uses `cursor-agent`. It does not call an executable named `agent`. Publishing is off unless `--publish` is present. `--no-publish` forces it off.
 
-The worker runs in a new Git worktree at `base_sha` on `harness/<id>`. The reviewer is a second process with `--mode ask`, `--sandbox enabled`, and no `--resume`. The harness commits only allowed paths, pushes only `harness/WIKI-*`, and opens a draft with `gh pr create --draft`. CI comes from `gh pr view`. An empty check list is `NOT_APPLICABLE`. A check that is still running is `PENDING`, and the run state is `published_unverified` rather than `passed`.
+The worker runs in a new Git worktree at `base_sha` on `harness/<id>`. The reviewer is a second process with `--mode ask`, `--sandbox enabled`, and no `--resume`. A local task can reach `checked` after implementation and review. It cannot publish. Publishing requires an authenticated approval (`github_issue`, `github_pr`, or `task_commit` on `origin/main`), a required gate manifest, empirical sandbox observations, and an allowlisted remote `hunglab/llm-wiki`. The harness commits only allowed paths, pushes only `harness/WIKI-*`, and opens a draft with `gh pr create --repo hunglab/llm-wiki --draft`. The run is `passed` only when the named `unit` check is `SUCCESS` on that exact head SHA. An empty check list or a still-running check leaves the state `published_unverified`.
 
 ## Gate statuses
 
-`PASS`, `FAIL`, `NOT_IMPLEMENTED`, `NOT_APPLICABLE`, and `PENDING`. A gate that did not run is `NOT_APPLICABLE`. Pending or missing CI is never reported as `PASS`.
+`PASS`, `FAIL`, `NOT_IMPLEMENTED`, `NOT_APPLICABLE`, and `PENDING`. A gate that did not run is `NOT_APPLICABLE`. Pending, skipped, missing, or unnamed CI is never reported as `PASS`. `wiki_integrity` is a trusted gate name and is `NOT_IMPLEMENTED` until a separate wiki gate exists. `harness_unit` runs the controller test suite, not files from the worker worktree.
 
-Live `run` does not start Cursor unless `cursor-agent about` shows a logged-in user. Live publishing stays off unless preflight reports both `sandbox_enforcement: PASS` and `gh_auth: PASS`. Preflight reads `~/.cursor/cli-config.json`. When `sandbox.mode` is `disabled`, the harness still passes `--sandbox enabled` and reports `sandbox_enforcement` as `NOT_IMPLEMENTED` until that override is empirically verified.
+Live `run` does not start Cursor unless `cursor-agent about` shows a logged-in user. `--publish` runs `sandbox-check` first and refuses to publish unless that probe returns `PASS` and `gh auth status` succeeds. Preflight reads `~/.cursor/cli-config.json` and does not edit it. `sandbox.mode: enabled` and the `--sandbox enabled` argument are not enforcement evidence. Until the disposable-directory probe observes an inside write allowed and outside writes, reviewer writes, and synthetic forbidden reads denied, `sandbox_enforcement` stays `NOT_IMPLEMENTED` or `FAIL`.
 
 ## What this does not prove
 
-- A worktree or a sandbox flag is not an OS boundary.
+- A worktree, a Git fingerprint, or a sandbox flag is not an OS boundary.
 - Unit tests do not prove wiki content.
 - Reviewer JSON is validated, not trusted as a merge.
 - Controller drift is reported and is not automatically reverted.
 - Raw model transcripts are not written into reports or pull requests.
+- Local JSON approval fields are not authenticated provenance.
