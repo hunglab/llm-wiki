@@ -62,11 +62,11 @@ BASE_TASK = {
 
 def init_repo():
     root = Path(tempfile.mkdtemp(prefix="harness-repo-"))
+    os.environ.setdefault("GIT_AUTHOR_NAME", "Harness Test")
+    os.environ.setdefault("GIT_AUTHOR_EMAIL", "harness@example.com")
+    os.environ.setdefault("GIT_COMMITTER_NAME", "Harness Test")
+    os.environ.setdefault("GIT_COMMITTER_EMAIL", "harness@example.com")
     env = os.environ.copy()
-    env["GIT_AUTHOR_NAME"] = "Harness Test"
-    env["GIT_AUTHOR_EMAIL"] = "harness@example.com"
-    env["GIT_COMMITTER_NAME"] = "Harness Test"
-    env["GIT_COMMITTER_EMAIL"] = "harness@example.com"
     subprocess.check_call(["git", "init", "-b", "main"], cwd=root, stdout=subprocess.DEVNULL)
     (root / "README.md").write_text("hello\n", encoding="utf-8")
     (root / ".gitignore").write_text(".env\n__pycache__/\n*.pyc\n", encoding="utf-8")

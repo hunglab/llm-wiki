@@ -96,7 +96,11 @@ class HardeningTests(unittest.TestCase):
             approval_lookup=lambda prov: {"labels": ["harness-approved"], "body": prov["digest"], "repository": "hunglab/llm-wiki"},
         )
         self.assertEqual(calls["n"], 0)
-        self.assertEqual({item["name"]: item["status"] for item in report["gates"]}["wiki_integrity"], "NOT_IMPLEMENTED")
+        by_name = {item["name"]: item["status"] for item in report["gates"]}
+        self.assertEqual(by_name["contract"], "PASS")
+        self.assertEqual(by_name["commit"], "PASS")
+        self.assertEqual(by_name["wiki_integrity"], "NOT_IMPLEMENTED")
+        self.assertEqual(by_name["publish"], "FAIL")
         self.assertNotEqual(report["state"], "passed")
 
     def test_reviewer_untracked_content_change_blocks(self):
