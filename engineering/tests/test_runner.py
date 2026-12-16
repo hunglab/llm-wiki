@@ -16,6 +16,16 @@ from engineering.runner import Machine, Result, execute as execute_raw, reset_wo
 
 def execute(*args, **kwargs):
     kwargs.setdefault("gate_runner", lambda name, _root: Result(0, False, "", ""))
+    if kwargs.get("supervised", True):
+        kwargs.setdefault("supervised", True)
+        kwargs.setdefault("interactive", True)
+        if args and "confirmation" not in kwargs:
+            try:
+                kwargs["confirmation"] = task_digest(args[0])
+            except (TypeError, ValueError, KeyError):
+                kwargs["confirmation"] = ""
+        if kwargs.get("publish"):
+            kwargs.setdefault("publish_confirmer", lambda head, base, _diff, _gates: head + " " + base)
     return execute_raw(*args, **kwargs)
 
 

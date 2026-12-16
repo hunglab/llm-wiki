@@ -1,4 +1,4 @@
-"""Terminal entry. Live publishing stays off until preflight gates pass."""
+"""Terminal entry. Unattended execution is disabled."""
 import json
 import shutil
 import subprocess
@@ -7,8 +7,16 @@ from pathlib import Path
 
 from engineering.adapters import command
 from engineering.gates import gate
+from engineering.protocol import validate
 from engineering.publish import publish_draft
+from engineering.redact import redact
 from engineering.runner import cursor_worker, execute, run_bounded
+from engineering.supervised import (
+    LIMITATIONS,
+    format_brief,
+    format_handoff,
+    format_publish_prompt,
+)
 
 
 def sandbox_gate(mode, empirical=None):
@@ -74,12 +82,23 @@ def preflight():
 
 
 def _blocked(reason, checks):
+    limitations = [reason]
+    for item in LIMITATIONS:
+        if item not in limitations:
+            limitations.append(item)
     return {
         "task_id": "",
         "state": "blocked",
+        "execution": "blocked",
+        "base_sha": "",
+        "head_sha": "",
+        "attempts_used": 0,
+        "attempts": [],
         "gates": checks,
-        "limitations": [reason, "Git worktrees are not a security sandbox."],
+        "limitations": limitations,
         "publish_url": "",
+        "diff": "",
+        "machine": ["load"],
     }
 
 
@@ -117,13 +136,22 @@ def github_lookup(provenance):
     return {"labels": labels, "body": body, "actor": actor, "comments": comments, "repository": "hunglab/llm-wiki"}
 
 
-def main(argv):
+def _emit(payload):
+    print(json.dumps(payload, indent=2))
+
+
+def main(argv, stdin=None, stderr=None, isatty=None, executor=None, preflight_fn=None, probe_fn=None):
+    stream = sys.stdin if stdin is None else stdin
+    err = sys.stderr if stderr is None else stderr
     if len(argv) < 2 or argv[1] not in {"preflight", "sandbox-check", "run"}:
-        print("usage: python3 -m engineering preflight | sandbox-check | run <task.json> [--publish]", file=sys.stderr)
+        print(
+            "usage: python3 -m engineering preflight | sandbox-check | run <task.json> --supervised [--publish]",
+            file=err,
+        )
         return 2
     if argv[1] == "preflight":
         checks = preflight()
-        print(json.dumps({"gates": checks}, indent=2))
+        _emit({"gates": checks})
         return 0 if all(item["status"] in {"PASS", "NOT_APPLICABLE"} for item in checks) else 1
     if argv[1] == "sandbox-check":
         from engineering.sandbox_probe import evaluate_sandbox, run_probe
@@ -144,41 +172,73 @@ def main(argv):
                 "workspace_changed_by_reviewer",
             )
         }
-        print(json.dumps({"observations": public, "gates": [item]}, indent=2))
+        _emit({"observations": public, "gates": [item]})
         return 0 if item["status"] == "PASS" else 1
-    if len(argv) < 3:
-        print("usage: python3 -m engineering run <task.json> [--publish]", file=sys.stderr)
+    tail = argv[2:]
+    paths = [item for item in tail if not item.startswith("-")]
+    flags = {item for item in tail if item.startswith("-")}
+    if len(paths) != 1:
+        print("usage: python3 -m engineering run <task.json> --supervised [--publish]", file=err)
         return 2
-    task_path = Path(argv[2])
-    if "personal-research-wiki" in task_path.resolve().parts:
-        print("refusing private vault path", file=sys.stderr)
+    task_path = Path(paths[0])
+    if "personal-research-wiki" in task_path.parts or "personal-research-wiki" in task_path.resolve().parts:
+        print("refusing private vault path", file=err)
         return 2
-    publish = "--publish" in argv and "--no-publish" not in argv
-    checks = preflight()
+    publish = "--publish" in flags and "--no-publish" not in flags
+    interactive = bool(stream.isatty()) if isatty is None else bool(isatty)
+    if "--supervised" not in flags:
+        _emit(_blocked("unattended execution is disabled", [gate("owner_confirmation", "FAIL", "unattended execution is disabled")]))
+        return 1
+    if not interactive:
+        _emit(_blocked("non-interactive execution is refused", [gate("owner_confirmation", "FAIL", "non-interactive execution is refused")]))
+        return 1
+    try:
+        task = json.loads(task_path.read_text(encoding="utf-8"))
+        validate(task)
+    except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+        print(redact(str(exc)), file=err)
+        return 2
+    brief, digest = format_brief(task)
+    print(brief, file=err)
+    typed = stream.readline()
+    if not typed.strip():
+        _emit(_blocked("missing confirmation", [gate("owner_confirmation", "FAIL", "missing confirmation")]))
+        return 1
+    if typed.strip() != digest:
+        _emit(_blocked("confirmation does not match the task digest", [gate("owner_confirmation", "FAIL", "confirmation does not match the task digest")]))
+        return 1
+    checks = (preflight_fn or preflight)()
     by_name = {item["name"]: item["status"] for item in checks}
     if by_name.get("cursor_auth") != "PASS" or by_name.get("cursor_executable") != "PASS":
-        print(json.dumps(_blocked("Cursor execution is blocked until cursor-agent is authenticated.", checks), indent=2))
+        _emit(_blocked("Cursor execution is blocked until cursor-agent is authenticated.", checks))
         return 1
     evidence = None
     if publish:
         from engineering.sandbox_probe import evaluate_sandbox, run_probe
-        try:
-            evidence = run_probe()
-        except Exception:
-            evidence = {"attempted": False}
+
+        def default_probe():
+            try:
+                return run_probe()
+            except Exception:
+                return {"attempted": False}
+
+        evidence = (probe_fn or default_probe)()
         sandbox = evaluate_sandbox(evidence)
         checks.append(sandbox)
         if sandbox["status"] != "PASS" or by_name.get("gh_auth") != "PASS":
-            print(json.dumps(_blocked("Publishing is blocked until empirical sandbox evidence and gh auth both pass.", checks), indent=2))
+            _emit(_blocked("Publishing is blocked until empirical sandbox evidence and gh auth both pass.", checks))
             return 1
-    task = json.loads(task_path.read_text(encoding="utf-8"))
 
     def publisher(ctx):
         return publish_draft(
             ctx["controller"], ctx["worktree"], ctx["branch"], ctx["title"], ctx["body"], ctx["head_sha"], ctx["base_sha"]
         )
 
-    report = execute(
+    def publish_confirmer(head, base, diff, gates):
+        print(format_publish_prompt(head, base, diff, gates), file=err)
+        return stream.readline().strip()
+
+    report = (executor or execute)(
         task,
         Path.cwd(),
         cursor_worker(False),
@@ -187,9 +247,18 @@ def main(argv):
         publish=publish,
         approval_lookup=github_lookup if publish else None,
         sandbox_evidence=evidence,
+        supervised=True,
+        confirmation=typed.strip(),
+        interactive=True,
+        publish_confirmer=publish_confirmer if publish else None,
     )
-    print(json.dumps(report, indent=2))
-    return 0 if report["state"] == "passed" else 1
+    if not publish and report.get("state") in {"checked", "passed"}:
+        print(
+            format_handoff(report.get("head_sha", ""), report.get("base_sha", ""), report.get("diff", ""), report.get("gates", [])),
+            file=err,
+        )
+    _emit(report)
+    return 0 if report.get("state") in {"checked", "passed"} else 1
 
 
 if __name__ == "__main__":

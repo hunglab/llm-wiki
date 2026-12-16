@@ -15,10 +15,16 @@ from pathlib import Path
 from engineering.adapters import command
 from engineering.approval import provenance_gate
 from engineering.gates import gate
-from engineering.protocol import is_protected, under, validate
+from engineering.protocol import is_protected, task_digest, under, validate
 from engineering.redact import findings, redact
 from engineering.review import parse_review
 from engineering.sandbox_probe import evaluate_sandbox
+from engineering.supervised import (
+    REPORT_LIMITATIONS,
+    classify_execution,
+    judge_confirmation,
+    judge_publication,
+)
 from engineering.wiki_gate import wiki_integrity
 
 HARNESS_ROOT = Path(__file__).resolve().parents[1]
@@ -302,6 +308,16 @@ def reset_worktree(work, base, branch):
     git(work, ["clean", "-fdx"])
 
 
+def committed_diff(work, base, head):
+    proc = git(work, ["diff", "--find-renames", base, head], check=False)
+    if proc.returncode != 0:
+        return ""
+    text = redact(proc.stdout)
+    if len(text) > 12000:
+        text = text[:12000] + "\n[truncated]"
+    return text
+
+
 def commit_allowed(work, base, branch, task):
     if current_branch(work) != branch or branch in {"main", "master"}:
         raise RuntimeError("refusing to commit on this branch")
@@ -402,7 +418,22 @@ def _outside_repo(child, parent):
         raise RuntimeError("worktree is inside the controller checkout")
 
 
-def execute(task, repo, worker, reviewer, publisher=None, publish=False, gate_runner=None, approval_lookup=None, sandbox_evidence=None):
+def execute(
+    task,
+    repo,
+    worker,
+    reviewer,
+    publisher=None,
+    publish=False,
+    gate_runner=None,
+    approval_lookup=None,
+    sandbox_evidence=None,
+    supervised=False,
+    confirmation=None,
+    interactive=False,
+    publish_confirmation=None,
+    publish_confirmer=None,
+):
     machine = Machine()
     gates = []
     attempts = []
@@ -413,7 +444,13 @@ def execute(task, repo, worker, reviewer, publisher=None, publish=False, gate_ru
         "A sandbox flag or config value is not evidence that the sandbox held.",
         "Controller drift is reported and not automatically reverted.",
         "Local JSON approval is unauthenticated until provenance is verified.",
+        "Unattended execution is disabled.",
+        "Publishing requires a second confirmation of the exact head SHA and the exact base SHA.",
+        "A structural wiki check is not an evaluation result.",
     ]
+    for item in REPORT_LIMITATIONS:
+        if item not in limitations:
+            limitations.append(item)
     repo = Path(repo).resolve()
     outcome = "failed"
     head_sha = ""
@@ -424,6 +461,8 @@ def execute(task, repo, worker, reviewer, publisher=None, publish=False, gate_ru
     created = False
     branch = ""
     used = 0
+    confirmed = False
+    diff_text = ""
 
     def finish(state):
         present = {item["name"] for item in gates}
@@ -434,9 +473,14 @@ def execute(task, repo, worker, reviewer, publisher=None, publish=False, gate_ru
         base = task.get("base_sha") if isinstance(task, dict) and isinstance(task.get("base_sha"), str) else ""
         if len(base) != 40:
             base = ""
+        sandbox_status = next((item["status"] for item in gates if item["name"] == "sandbox_enforcement"), "")
+        execution = classify_execution(state, confirmed, sandbox_status)
+        if execution == "isolated" and sandbox_status != "PASS":
+            execution = "supervised" if confirmed else "blocked"
         return {
             "task_id": task_id,
             "state": state,
+            "execution": execution,
             "base_sha": base,
             "head_sha": head_sha,
             "attempts_used": used,
@@ -444,11 +488,17 @@ def execute(task, repo, worker, reviewer, publisher=None, publish=False, gate_ru
             "gates": gates,
             "limitations": limitations,
             "publish_url": url,
+            "diff": diff_text,
             "machine": machine.path,
         }
 
     try:
         machine.move("validate")
+        if not supervised:
+            gates.append(gate("owner_confirmation", "FAIL", "unattended execution is disabled"))
+            machine.move("prepare")
+            machine.move("blocked")
+            return finish("blocked")
         try:
             validate(task)
         except (ValueError, TypeError) as exc:
@@ -457,6 +507,13 @@ def execute(task, repo, worker, reviewer, publisher=None, publish=False, gate_ru
             return finish("failed")
         gates.append(gate("contract", "PASS", "schema accepted"))
         machine.move("prepare")
+        accepted, evidence = judge_confirmation(confirmation, task_digest(task), interactive)
+        if not accepted:
+            gates.append(gate("owner_confirmation", "FAIL", evidence))
+            machine.move("blocked")
+            return finish("blocked")
+        gates.append(gate("owner_confirmation", "PASS", evidence))
+        confirmed = True
         if not _exists(repo, task["base_sha"]):
             gates.append(gate("base_sha", "FAIL", "pinned commit is not in this repository"))
             machine.move("failed")
@@ -650,6 +707,7 @@ def execute(task, repo, worker, reviewer, publisher=None, publish=False, gate_ru
             machine.move("failed")
             return finish("blocked")
         gates.append(gate("commit", "PASS", head_sha))
+        diff_text = committed_diff(work, task["base_sha"], head_sha)
         produced = manifest_gates(task, work, task["base_sha"], gate_runner)
         gates.extend(produced)
         gates.append(provenance_gate(task, repo, approval_lookup))
@@ -674,6 +732,17 @@ def execute(task, repo, worker, reviewer, publisher=None, publish=False, gate_ru
             gates.append(gate("ci", "NOT_APPLICABLE", "publish blocked"))
             machine.move("failed")
             return finish("blocked")
+        typed = publish_confirmation
+        if publish_confirmer is not None:
+            typed = publish_confirmer(head_sha, task["base_sha"], diff_text, list(gates))
+        matched, match_evidence = judge_publication(typed, head_sha, task["base_sha"])
+        if not matched:
+            gates.append(gate("publish_confirmation", "FAIL", match_evidence))
+            gates.append(gate("publish", "FAIL", match_evidence))
+            gates.append(gate("ci", "NOT_APPLICABLE", "push cancelled"))
+            machine.move("failed")
+            return finish("blocked")
+        gates.append(gate("publish_confirmation", "PASS", match_evidence))
         body = render_body(task, "published", head_sha, gates)
         ctx = {
             "controller": str(repo),
