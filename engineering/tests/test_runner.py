@@ -40,6 +40,16 @@ def authorize(sample):
     sample["approval"]["provenance"]["digest"] = task_digest(sample)
     return sample
 
+
+def approved_record(prov):
+    return {
+        "labels": ["harness-approved"],
+        "body": "approved " + prov["digest"],
+        "actor": "hunglab",
+        "comments": [],
+        "repository": "hunglab/llm-wiki",
+    }
+
 BASE_TASK = {
     "id": "WIKI-001",
     "objective": "Append one public line to the README",
@@ -143,7 +153,8 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(by_name["approval_provenance"], "FAIL")
         self.assertEqual(by_name["harness_unit"], "PASS")
         self.assertEqual(by_name["wiki_integrity"], "NOT_APPLICABLE")
-        self.assertNotEqual(by_name["sandbox_enforcement"], "PASS")
+        self.assertEqual(by_name["sandbox_enforcement"], "NOT_IMPLEMENTED")
+        self.assertIn("not an isolated run", " ".join(report["limitations"]))
         self.assertEqual(by_name["publish"], "NOT_APPLICABLE")
         self.assertEqual(by_name["ci"], "NOT_APPLICABLE")
         self.assertNotIn("PASS", [item["status"] for item in report["gates"] if item["evidence"] == "not run"])
@@ -180,7 +191,7 @@ class RunnerTests(unittest.TestCase):
             publisher=publisher,
             publish=True,
             sandbox_evidence=SANDBOX_OK,
-            approval_lookup=lambda prov: {"labels": ["harness-approved"], "body": prov["digest"], "repository": "hunglab/llm-wiki"},
+            approval_lookup=approved_record,
         )
         self.assertEqual(report["state"], "published_unverified")
         self.assertNotEqual(report["state"], "passed")

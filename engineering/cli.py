@@ -86,7 +86,7 @@ def _blocked(reason, checks):
 def github_lookup(provenance):
     kind = "issue" if provenance.get("kind") == "github_issue" else "pr"
     proc = subprocess.run(
-        ["gh", kind, "view", str(provenance.get("number")), "--repo", "hunglab/llm-wiki", "--json", "body,labels"],
+        ["gh", kind, "view", str(provenance.get("number")), "--repo", "hunglab/llm-wiki", "--json", "body,labels,author,comments"],
         capture_output=True,
         text=True,
         check=False,
@@ -104,7 +104,17 @@ def github_lookup(provenance):
         elif isinstance(item, str):
             labels.append(item)
     body = payload.get("body") if isinstance(payload.get("body"), str) else ""
-    return {"labels": labels, "body": body, "repository": "hunglab/llm-wiki"}
+    author = payload.get("author") if isinstance(payload.get("author"), dict) else {}
+    actor = author.get("login") if isinstance(author.get("login"), str) else ""
+    comments = []
+    for comment in payload.get("comments") or []:
+        if not isinstance(comment, dict):
+            continue
+        comment_author = comment.get("author") if isinstance(comment.get("author"), dict) else {}
+        comment_actor = comment_author.get("login") if isinstance(comment_author.get("login"), str) else ""
+        comment_body = comment.get("body") if isinstance(comment.get("body"), str) else ""
+        comments.append({"actor": comment_actor, "body": comment_body})
+    return {"labels": labels, "body": body, "actor": actor, "comments": comments, "repository": "hunglab/llm-wiki"}
 
 
 def main(argv):
@@ -165,7 +175,7 @@ def main(argv):
 
     def publisher(ctx):
         return publish_draft(
-            ctx["controller"], ctx["worktree"], ctx["branch"], ctx["title"], ctx["body"], ctx["head_sha"]
+            ctx["controller"], ctx["worktree"], ctx["branch"], ctx["title"], ctx["body"], ctx["head_sha"], ctx["base_sha"]
         )
 
     report = execute(

@@ -19,6 +19,7 @@ from engineering.protocol import is_protected, under, validate
 from engineering.redact import findings, redact
 from engineering.review import parse_review
 from engineering.sandbox_probe import evaluate_sandbox
+from engineering.wiki_gate import wiki_integrity
 
 HARNESS_ROOT = Path(__file__).resolve().parents[1]
 SENSITIVE_ENV = {"CURSOR_API_KEY", "SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN"}
@@ -256,7 +257,7 @@ def default_gate_runner(name, _controller):
     )
 
 
-def manifest_gates(task, gate_runner=None):
+def manifest_gates(task, work, base, gate_runner=None):
     runner = gate_runner or default_gate_runner
     required = set(task["gates"]["required"])
     results = []
@@ -265,7 +266,7 @@ def manifest_gates(task, gate_runner=None):
             results.append(gate(name, "NOT_APPLICABLE", "not required by the trusted manifest"))
             continue
         if name == "wiki_integrity":
-            results.append(gate("wiki_integrity", "NOT_IMPLEMENTED", "wiki integrity gate has no trusted implementation"))
+            results.append(wiki_integrity(work, base))
             continue
         if not (HARNESS_ROOT / "engineering" / "tests").is_dir():
             results.append(gate("harness_unit", "FAIL", "trusted harness tests are absent from the controller"))
@@ -649,13 +650,13 @@ def execute(task, repo, worker, reviewer, publisher=None, publish=False, gate_ru
             machine.move("failed")
             return finish("blocked")
         gates.append(gate("commit", "PASS", head_sha))
-        produced = manifest_gates(task, gate_runner)
+        produced = manifest_gates(task, work, task["base_sha"], gate_runner)
         gates.extend(produced)
         gates.append(provenance_gate(task, repo, approval_lookup))
-        if publish:
-            gates.append(evaluate_sandbox(sandbox_evidence))
-        else:
-            gates.append(gate("sandbox_enforcement", "NOT_APPLICABLE", "publish disabled"))
+        sandbox_item = evaluate_sandbox(sandbox_evidence)
+        gates.append(sandbox_item)
+        if sandbox_item["status"] != "PASS":
+            limitations.append("This execution was not covered by a measured sandbox and is not an isolated run.")
         machine.move("publish")
         if not _required_ok(task, produced):
             gates.append(gate("publish", "FAIL", "required trusted gates did not pass"))
@@ -679,6 +680,7 @@ def execute(task, repo, worker, reviewer, publisher=None, publish=False, gate_ru
             "worktree": str(work),
             "branch": branch,
             "head_sha": head_sha,
+            "base_sha": task["base_sha"],
             "title": "[harness] " + task["id"],
             "body": body,
         }

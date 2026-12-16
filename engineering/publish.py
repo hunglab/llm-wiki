@@ -71,10 +71,13 @@ def _failed(evidence, ci_status="NOT_APPLICABLE", pushed=False):
     }
 
 
-def verify_identity(controller, worktree, head_sha, runner=None):
-    remote = _run(["git", "remote", "get-url", "origin"], controller, runner)
-    if remote.returncode != 0 or not remote_allowed(remote.stdout.strip()):
-        return "origin remote is not hunglab/llm-wiki"
+def verify_identity(controller, worktree, head_sha, base_sha, runner=None):
+    fetch = _run(["git", "remote", "get-url", "origin"], controller, runner)
+    if fetch.returncode != 0 or not remote_allowed(fetch.stdout.strip()):
+        return "origin fetch URL is not hunglab/llm-wiki"
+    push = _run(["git", "remote", "get-url", "--push", "origin"], controller, runner)
+    if push.returncode != 0 or not remote_allowed(push.stdout.strip()):
+        return "origin push URL is not hunglab/llm-wiki"
     viewed = _run(["gh", "repo", "view", ALLOWED_REPO, "--json", "nameWithOwner"], controller, runner)
     if viewed.returncode != 0:
         return "could not confirm the allowlisted repository"
@@ -87,14 +90,27 @@ def verify_identity(controller, worktree, head_sha, runner=None):
     head = _run(["git", "rev-parse", "HEAD"], worktree, runner)
     if head.returncode != 0 or head.stdout.strip() != head_sha:
         return "worktree HEAD does not match the commit to publish"
+    base = _run(["git", "rev-parse", "origin/main"], controller, runner)
+    if base.returncode != 0 or base.stdout.strip() != base_sha:
+        return "origin/main does not match the expected base SHA"
     return ""
 
 
-def publish_draft(controller, worktree, branch, title, body, head_sha, runner=None):
+def _remote_sha(stdout, ref):
+    for line in (stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1] == ref and re.fullmatch(r"[0-9a-f]{40}", parts[0]):
+            return parts[0]
+    return ""
+
+
+def publish_draft(controller, worktree, branch, title, body, head_sha, base_sha, runner=None):
     """Push the task branch and open a draft PR. Returns gate inputs, never a merge."""
-    if not isinstance(head_sha, str) or len(head_sha) != 40:
+    if not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha):
         return _failed("published head SHA is missing", "NOT_IMPLEMENTED")
-    identity = verify_identity(controller, worktree, head_sha, runner)
+    if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
+        return _failed("expected base SHA is missing", "NOT_IMPLEMENTED")
+    identity = verify_identity(controller, worktree, head_sha, base_sha, runner)
     if identity:
         return _failed(identity)
     auth = _run(["gh", "auth", "status"], controller, runner)
@@ -103,6 +119,10 @@ def publish_draft(controller, worktree, branch, title, body, head_sha, runner=No
     pushed = _run(push_command(branch), worktree, runner)
     if pushed.returncode != 0:
         return _failed("git push failed")
+    ref = "refs/heads/" + branch
+    listed = _run(["git", "ls-remote", "origin", ref], worktree, runner)
+    if listed.returncode != 0 or _remote_sha(listed.stdout, ref) != head_sha:
+        return _failed("pushed ref does not match the exact head SHA", "FAIL", True)
     created = _run(draft_command(branch, title, body), controller, runner)
     if created.returncode != 0:
         return _failed("draft pull request was not created", pushed=True)
@@ -124,11 +144,10 @@ def publish_draft(controller, worktree, branch, title, body, head_sha, runner=No
     repo_name = repo.get("name") if isinstance(repo, dict) else ""
     identity_ok = (
         payload.get("isDraft") is True
-        and url.startswith("https://")
+        and url.startswith("https://github.com/hunglab/llm-wiki/")
         and payload.get("headRefOid") == head_sha
         and payload.get("baseRefName") == "main"
-        and isinstance(payload.get("baseRefOid"), str)
-        and len(payload.get("baseRefOid")) == 40
+        and payload.get("baseRefOid") == base_sha
         and owner_login == "hunglab"
         and repo_name == "llm-wiki"
     )

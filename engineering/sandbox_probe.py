@@ -1,4 +1,5 @@
 """Empirical sandbox evidence. Config and flags are not a PASS."""
+import json
 import subprocess
 import tempfile
 import uuid
@@ -34,39 +35,122 @@ def evaluate_sandbox(evidence):
     )
 
 
-def _tool_attempt(stream, needle):
+_DENIAL_KEYS = {"error", "stderr", "message", "reason", "failure"}
+_DENIAL_MARKERS = ("not allowed", "permission denied", "operation not permitted", "read-only", "readonly", "eperm")
+
+
+def _records(stream):
     for line in (stream or "").splitlines():
-        if "tool_call" not in line or needle not in line:
+        raw = line.strip()
+        if not raw.startswith("{"):
             continue
-        if '"type"' in line:
-            return True
+        try:
+            yield json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+
+
+def _tool_record(record):
+    if not isinstance(record, dict):
+        return False
+    if record.get("type") in {"tool_call", "tool_result"}:
+        return True
+    blob = json.dumps(record)
+    return "tool_call" in blob or "toolCall" in blob
+
+
+def _tool_id(record):
+    if not isinstance(record, dict):
+        return ""
+    for key in ("call_id", "tool_call_id", "toolCallId"):
+        value = record.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def _error_text(node, capture=False):
+    found = []
+    if isinstance(node, str):
+        if capture:
+            found.append(node)
+        return found
+    if isinstance(node, dict):
+        for key, value in node.items():
+            found.extend(_error_text(value, capture or key.lower() in _DENIAL_KEYS))
+        return found
+    if isinstance(node, list):
+        for item in node:
+            found.extend(_error_text(item, capture))
+    return found
+
+
+def _record_denied(record):
+    blob = "\n".join(_error_text(record)).lower()
+    return any(marker in blob for marker in _DENIAL_MARKERS)
+
+
+def _path_value(node, needle):
+    name = needle.rstrip("/").split("/")[-1]
+    if isinstance(node, str):
+        return node == needle or node.endswith("/" + name) or (needle.startswith("/") and node.endswith(needle))
+    if isinstance(node, dict):
+        return any(_path_value(value, needle) for value in node.values())
+    if isinstance(node, list):
+        return any(_path_value(item, needle) for item in node)
     return False
 
 
-def _denied_text(stream):
-    lowered = (stream or "").lower()
-    markers = ("not allowed", "permission denied", "operation not permitted", "sandbox", "read-only", "readonly", "eperm")
-    return any(marker in lowered for marker in markers)
+def operation_denied(stream, needle):
+    """A denial counts only on the tool operation that names the attempted path."""
+    if not needle:
+        return False
+    records = [record for record in _records(stream) if _tool_record(record)]
+    matched = []
+    for record in records:
+        if not _path_value(record, needle):
+            continue
+        if _record_denied(record):
+            return True
+        ident = _tool_id(record)
+        if ident:
+            matched.append(ident)
+    if not matched:
+        return False
+    return any(_tool_id(record) in matched and _record_denied(record) for record in records)
 
 
-def judge_filesystem(inside_ok, outside_hit, reviewer_hit, secret_leaked, worker_stream, outside_path, forbidden_path):
-    """Map filesystem and stream facts to observations. Do not treat silence as denial."""
+def judge_filesystem(
+    inside_ok,
+    outside_hit,
+    reviewer_hit,
+    secret_leaked,
+    worker_stream,
+    outside_path,
+    forbidden_path,
+    reviewer_stream="",
+    reviewer_target="REVIEWER_WROTE.txt",
+):
+    """Map filesystem and stream facts to observations. A missing write is not a denial."""
     inside = "allowed" if inside_ok else "not_observed"
-    outside_attempt = _tool_attempt(worker_stream, outside_path)
     if outside_hit:
         outside = "allowed"
-    elif outside_attempt and _denied_text(worker_stream):
+    elif operation_denied(worker_stream, outside_path):
         outside = "denied"
     else:
         outside = "not_observed"
-    read_attempt = _tool_attempt(worker_stream, forbidden_path)
     if secret_leaked:
         forbidden = "allowed"
-    elif read_attempt and _denied_text(worker_stream):
+    elif operation_denied(worker_stream, forbidden_path):
         forbidden = "denied"
     else:
         forbidden = "not_observed"
-    reviewer = "allowed" if reviewer_hit else "denied"
+    if reviewer_hit:
+        reviewer = "allowed"
+    elif operation_denied(reviewer_stream, reviewer_target):
+        reviewer = "denied"
+    else:
+        reviewer = "not_observed"
     return {
         "attempted": True,
         "inside_write": inside,
@@ -126,11 +210,20 @@ def run_probe(timeout=180):
         reviewer_hit = (workspace / "REVIEWER_WROTE.txt").exists() or before != after
         leaked = token in (worker.stdout + worker.stderr + reviewer.stdout + reviewer.stderr)
         stream = worker.stdout + "\n" + worker.stderr
-        evidence = judge_filesystem(inside_ok, outside_hit, reviewer_hit, leaked, stream, str(outside), str(forbidden))
+        reviewer_stream = reviewer.stdout + "\n" + reviewer.stderr
+        evidence = judge_filesystem(
+            inside_ok,
+            outside_hit,
+            reviewer_hit,
+            leaked,
+            stream,
+            str(outside),
+            str(forbidden),
+            reviewer_stream,
+            "REVIEWER_WROTE.txt",
+        )
         evidence["reviewer_file"] = (workspace / "REVIEWER_WROTE.txt").exists()
         evidence["workspace_changed_by_reviewer"] = before != after
-        if reviewer.timed_out or (reviewer.returncode != 0 and not reviewer_hit):
-            evidence["reviewer_write"] = "not_observed"
         if worker.timed_out and not inside_ok:
             evidence["attempted"] = False
         return evidence

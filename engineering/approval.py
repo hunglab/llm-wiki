@@ -1,9 +1,12 @@
 """Approval provenance. A self-asserted JSON field is not authentication."""
 import json
+import re
 import subprocess
 
 from engineering.gates import gate
 from engineering.protocol import task_digest
+
+ALLOWED_ACTOR = "hunglab"
 
 
 def provenance_gate(task, repo, lookup=None):
@@ -24,15 +27,34 @@ def provenance_gate(task, repo, lookup=None):
         labels = record.get("labels") or []
         if "harness-approved" not in labels:
             return gate("approval_provenance", "FAIL", "approval record is missing harness-approved")
-        body = record.get("body") if isinstance(record.get("body"), str) else ""
-        if provenance["digest"] not in body:
-            return gate("approval_provenance", "FAIL", "approval record does not contain the task digest")
         if record.get("repository") != "hunglab/llm-wiki":
             return gate("approval_provenance", "FAIL", "approval record repository mismatch")
-        return gate("approval_provenance", "PASS", kind + " matches the task digest")
+        if not _actor_bound(record, provenance["digest"]):
+            return gate("approval_provenance", "FAIL", "allowlisted actor did not authorize this exact task digest")
+        return gate("approval_provenance", "PASS", ALLOWED_ACTOR + " authorized the exact task digest")
     if kind == "task_commit":
         return _task_commit(task, repo, provenance)
     return gate("approval_provenance", "FAIL", "unsupported approval provenance")
+
+
+def _exact_digest(text, digest):
+    if not isinstance(text, str) or not isinstance(digest, str):
+        return False
+    return re.search(r"(?<![0-9a-fA-F])" + re.escape(digest) + r"(?![0-9a-fA-F])", text) is not None
+
+
+def _actor_bound(record, digest):
+    if record.get("actor") == ALLOWED_ACTOR and _exact_digest(record.get("body"), digest):
+        return True
+    comments = record.get("comments")
+    if not isinstance(comments, list):
+        return False
+    for comment in comments:
+        if not isinstance(comment, dict):
+            continue
+        if comment.get("actor") == ALLOWED_ACTOR and _exact_digest(comment.get("body"), digest):
+            return True
+    return False
 
 
 def _task_commit(task, repo, provenance):

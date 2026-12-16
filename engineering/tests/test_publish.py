@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from engineering.publish import draft_command, publish_draft, push_command, remote_allowed
 
 HEAD = "c" * 40
+BASE = "b" * 40
 
 
 def completed(code, stdout=""):
@@ -21,6 +22,8 @@ def identity_runner(calls, extra, auth_code=0):
             return completed(0, "https://github.com/hunglab/llm-wiki.git\n")
         if command[:3] == ["gh", "repo", "view"]:
             return completed(0, json.dumps({"nameWithOwner": "hunglab/llm-wiki"}))
+        if command[:2] == ["git", "rev-parse"] and "origin/main" in command:
+            return completed(0, BASE + "\n")
         if command[:2] == ["git", "rev-parse"]:
             return completed(0, HEAD + "\n")
         if command[:3] == ["gh", "auth", "status"]:
@@ -29,6 +32,8 @@ def identity_runner(calls, extra, auth_code=0):
             raise AssertionError(command)
         if command[:3] == ["git", "push", "-u"]:
             return completed(0)
+        if command[:3] == ["git", "ls-remote", "origin"]:
+            return completed(0, HEAD + "\t" + command[-1] + "\n")
         return extra(command, cwd)
     return runner
 
@@ -63,7 +68,7 @@ class PublishTests(unittest.TestCase):
         def extra(command, cwd):
             raise AssertionError(command)
 
-        result = publish_draft(Path("."), Path("."), "harness/WIKI-001", "title", "body", HEAD, runner=identity_runner(calls, extra, auth_code=1))
+        result = publish_draft(Path("."), Path("."), "harness/WIKI-001", "title", "body", HEAD, BASE, runner=identity_runner(calls, extra, auth_code=1))
         self.assertFalse(result["ok"])
         self.assertFalse(any(command[:3] == ["git", "push", "-u"] for command in calls))
         self.assertNotIn("merge", json.dumps(calls))
@@ -77,7 +82,7 @@ class PublishTests(unittest.TestCase):
                 return completed(0, "https://github.com/other/repo.git\n")
             raise AssertionError(command)
 
-        result = publish_draft(Path("."), Path("."), "harness/WIKI-001", "title", "body", HEAD, runner=runner)
+        result = publish_draft(Path("."), Path("."), "harness/WIKI-001", "title", "body", HEAD, BASE, runner=runner)
         self.assertFalse(result["ok"])
         self.assertFalse(result["pushed"])
         self.assertFalse(any(command[:2] == ["git", "push"] for command in calls))
@@ -98,14 +103,14 @@ class PublishTests(unittest.TestCase):
                     "isDraft": True,
                     "headRefOid": "d" * 40,
                     "baseRefName": "main",
-                    "baseRefOid": "e" * 40,
+                    "baseRefOid": BASE,
                     "headRepositoryOwner": {"login": "hunglab"},
                     "headRepository": {"name": "llm-wiki"},
                 }
                 return completed(0, json.dumps(payload))
             raise AssertionError(command)
 
-        result = publish_draft(Path("."), Path("."), "harness/WIKI-002", "[harness] WIKI-002", "report", HEAD, runner=identity_runner(calls, extra))
+        result = publish_draft(Path("."), Path("."), "harness/WIKI-002", "[harness] WIKI-002", "report", HEAD, BASE, runner=identity_runner(calls, extra))
         self.assertFalse(result["ok"])
         self.assertNotEqual(result["ci_status"], "PASS")
 
@@ -119,7 +124,7 @@ class PublishTests(unittest.TestCase):
                     "isDraft": True,
                     "headRefOid": HEAD,
                     "baseRefName": "main",
-                    "baseRefOid": "e" * 40,
+                    "baseRefOid": BASE,
                     "headRepositoryOwner": {"login": "hunglab"},
                     "headRepository": {"name": "llm-wiki"},
                 }
@@ -128,7 +133,7 @@ class PublishTests(unittest.TestCase):
                 return completed(0, json.dumps({"check_runs": []}))
             raise AssertionError(command)
 
-        result = publish_draft(Path("."), Path("."), "harness/WIKI-002", "[harness] WIKI-002", "report", HEAD, runner=identity_runner([], extra))
+        result = publish_draft(Path("."), Path("."), "harness/WIKI-002", "[harness] WIKI-002", "report", HEAD, BASE, runner=identity_runner([], extra))
         self.assertTrue(result["ok"])
         self.assertTrue(result["is_draft"])
         self.assertEqual(result["ci_status"], "FAIL")
@@ -144,7 +149,7 @@ class PublishTests(unittest.TestCase):
                     "isDraft": True,
                     "headRefOid": HEAD,
                     "baseRefName": "main",
-                    "baseRefOid": "e" * 40,
+                    "baseRefOid": BASE,
                     "headRepositoryOwner": {"login": "hunglab"},
                     "headRepository": {"name": "llm-wiki"},
                 }
@@ -154,9 +159,70 @@ class PublishTests(unittest.TestCase):
                 return completed(0, json.dumps(payload))
             raise AssertionError(command)
 
-        result = publish_draft(Path("."), Path("."), "harness/WIKI-003", "[harness] WIKI-003", "report", HEAD, runner=identity_runner([], extra))
+        result = publish_draft(Path("."), Path("."), "harness/WIKI-003", "[harness] WIKI-003", "report", HEAD, BASE, runner=identity_runner([], extra))
         self.assertEqual(result["ci_status"], "PENDING")
         self.assertNotEqual(result["ci_status"], "PASS")
+
+    def test_push_url_must_be_allowlisted(self):
+        calls = []
+
+        def runner(command, cwd):
+            calls.append(list(command))
+            if command[:4] == ["git", "remote", "get-url", "--push"]:
+                return completed(0, "https://github.com/other/repo.git\n")
+            if command[:3] == ["git", "remote", "get-url"]:
+                return completed(0, "https://github.com/hunglab/llm-wiki.git\n")
+            raise AssertionError(command)
+
+        result = publish_draft(Path("."), Path("."), "harness/WIKI-004", "title", "body", HEAD, BASE, runner=runner)
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["pushed"])
+        self.assertFalse(any(command[:2] == ["git", "push"] for command in calls))
+
+    def test_expected_base_blocks_push(self):
+        calls = []
+
+        def runner(command, cwd):
+            calls.append(list(command))
+            if command[:3] == ["git", "remote", "get-url"]:
+                return completed(0, "https://github.com/hunglab/llm-wiki.git\n")
+            if command[:3] == ["gh", "repo", "view"]:
+                return completed(0, json.dumps({"nameWithOwner": "hunglab/llm-wiki"}))
+            if command[:2] == ["git", "rev-parse"] and "origin/main" in command:
+                return completed(0, "d" * 40 + "\n")
+            if command[:2] == ["git", "rev-parse"]:
+                return completed(0, HEAD + "\n")
+            raise AssertionError(command)
+
+        result = publish_draft(Path("."), Path("."), "harness/WIKI-005", "title", "body", HEAD, BASE, runner=runner)
+        self.assertFalse(result["ok"])
+        self.assertFalse(any(command[:2] == ["git", "push"] for command in calls))
+
+    def test_pushed_sha_must_match_before_create(self):
+        calls = []
+
+        def runner(command, cwd):
+            calls.append(list(command))
+            if command[:3] == ["git", "remote", "get-url"]:
+                return completed(0, "https://github.com/hunglab/llm-wiki.git\n")
+            if command[:3] == ["gh", "repo", "view"]:
+                return completed(0, json.dumps({"nameWithOwner": "hunglab/llm-wiki"}))
+            if command[:2] == ["git", "rev-parse"] and "origin/main" in command:
+                return completed(0, BASE + "\n")
+            if command[:2] == ["git", "rev-parse"]:
+                return completed(0, HEAD + "\n")
+            if command[:3] == ["gh", "auth", "status"]:
+                return completed(0)
+            if command[:3] == ["git", "push", "-u"]:
+                return completed(0)
+            if command[:3] == ["git", "ls-remote", "origin"]:
+                return completed(0, ("a" * 40) + "\t" + command[-1] + "\n")
+            raise AssertionError(command)
+
+        result = publish_draft(Path("."), Path("."), "harness/WIKI-006", "title", "body", HEAD, BASE, runner=runner)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["pushed"])
+        self.assertFalse(any(command[:3] == ["gh", "pr", "create"] for command in calls))
 
 
 if __name__ == "__main__":

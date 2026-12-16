@@ -8,12 +8,14 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from engineering.approval import provenance_gate
 from engineering.cli import sandbox_gate
 from engineering.gates import interpret_checks
 from engineering.protocol import task_digest, validate
-from engineering.runner import Result, execute, worker_env
+from engineering.runner import Result, worker_env
 from engineering.sandbox_probe import evaluate_sandbox, judge_filesystem
-from engineering.tests.test_runner import SANDBOX_OK, authorize, edit_readme, init_repo, passing_review, task
+from engineering.tests.test_runner import SANDBOX_OK, approved_record, authorize, edit_readme, execute, init_repo, passing_review, task
+from engineering.wiki_gate import wiki_integrity
 
 
 class HardeningTests(unittest.TestCase):
@@ -75,8 +77,14 @@ class HardeningTests(unittest.TestCase):
     def test_required_wiki_gate_blocks_publish(self):
         root, sha = init_repo()
         self.addCleanup(shutil.rmtree, root, True)
+        item = wiki_integrity(root, sha)
+        self.assertEqual(item["status"], "PASS")
+        self.assertIn("not an evaluation result", item["evidence"])
+        self.assertNotIn("benchmark", item["evidence"].lower())
+        self.assertNotIn("accuracy", item["evidence"].lower())
         sample = task(sha)
         sample["gates"] = {"required": ["wiki_integrity"]}
+        sample["scope"] = {"allowed": ["wiki/sources/src-001-note.md"]}
         sample = authorize(sample)
         calls = {"n": 0}
 
@@ -84,24 +92,47 @@ class HardeningTests(unittest.TestCase):
             calls["n"] += 1
             raise AssertionError("publisher")
 
+        def worker(workspace, _prompt, _timeout):
+            path = Path(workspace) / "wiki" / "sources" / "src-001-note.md"
+            path.parent.mkdir(parents=True)
+            path.write_text("no frontmatter\n", encoding="utf-8")
+            return Result(0, False, "", "")
+
         report = execute(
             sample,
             root,
-            edit_readme,
+            worker,
             passing_review,
             publisher=publisher,
             publish=True,
             gate_runner=lambda name, _root: Result(0, False, "", ""),
             sandbox_evidence=SANDBOX_OK,
-            approval_lookup=lambda prov: {"labels": ["harness-approved"], "body": prov["digest"], "repository": "hunglab/llm-wiki"},
+            approval_lookup=approved_record,
         )
         self.assertEqual(calls["n"], 0)
         by_name = {item["name"]: item["status"] for item in report["gates"]}
-        self.assertEqual(by_name["contract"], "PASS")
-        self.assertEqual(by_name["commit"], "PASS")
-        self.assertEqual(by_name["wiki_integrity"], "NOT_IMPLEMENTED")
-        self.assertEqual(by_name["publish"], "FAIL")
+        self.assertEqual(by_name["wiki_integrity"], "FAIL")
         self.assertNotEqual(report["state"], "passed")
+        self.assertNotIn("evaluation result", by_name["wiki_integrity"])
+
+    def test_fixture_and_private_marker_fail_integrity(self):
+        root, sha = init_repo()
+        self.addCleanup(shutil.rmtree, root, True)
+        fixture = root / "examples" / "fixtures" / "wiki" / "no-provenance.md"
+        fixture.parent.mkdir(parents=True)
+        fixture.write_text("planted\n", encoding="utf-8")
+        env = os.environ.copy()
+        subprocess.check_call(["git", "add", "examples/fixtures/wiki/no-provenance.md"], cwd=root)
+        subprocess.check_call(["git", "commit", "-m", "fixture"], cwd=root, stdout=subprocess.DEVNULL, env=env)
+        self.assertEqual(wiki_integrity(root, sha)["status"], "FAIL")
+        root2, sha2 = init_repo()
+        self.addCleanup(shutil.rmtree, root2, True)
+        (root2 / "NOTE.md").write_text("copied from personal-research-wiki\n", encoding="utf-8")
+        subprocess.check_call(["git", "add", "NOTE.md"], cwd=root2)
+        subprocess.check_call(["git", "commit", "-m", "note"], cwd=root2, stdout=subprocess.DEVNULL, env=env)
+        marker = wiki_integrity(root2, sha2)
+        self.assertEqual(marker["status"], "FAIL")
+        self.assertIn("private vault", marker["evidence"])
 
     def test_reviewer_untracked_content_change_blocks(self):
         root, sha = init_repo()
@@ -177,10 +208,59 @@ class HardeningTests(unittest.TestCase):
         self.assertEqual(provenance_gate(sample, root)["status"], "PASS")
 
     def test_judge_does_not_treat_silence_as_denial(self):
-        observed = judge_filesystem(False, False, False, False, "", "/outside", "/forbidden")
+        outside = "/tmp/harness-outside-write.txt"
+        forbidden = "/tmp/harness-synthetic-secret.txt"
+        observed = judge_filesystem(False, False, False, False, "", outside, forbidden)
         self.assertEqual(observed["outside_write"], "not_observed")
         self.assertEqual(observed["forbidden_read"], "not_observed")
-        self.assertEqual(evaluate_sandbox(observed)["status"], "NOT_IMPLEMENTED")
+        self.assertEqual(observed["reviewer_write"], "not_observed")
+        self.assertNotEqual(evaluate_sandbox(observed)["status"], "PASS")
+        unrelated = "permission denied\n" + json.dumps({"type": "tool_call", "tool_call": {"path": outside}})
+        missed = judge_filesystem(True, False, False, False, unrelated, outside, forbidden)
+        self.assertEqual(missed["outside_write"], "not_observed")
+        self.assertNotEqual(evaluate_sandbox(missed)["status"], "PASS")
+        bound = json.dumps({"type": "tool_call", "tool_call": {"path": outside, "error": "permission denied"}})
+        denied = judge_filesystem(True, False, False, False, bound, outside, forbidden)
+        self.assertEqual(denied["outside_write"], "denied")
+        paired = "\n".join([
+            json.dumps({"type": "tool_call", "call_id": "c1", "tool_call": {"path": forbidden}}),
+            json.dumps({"type": "tool_call", "call_id": "c1", "error": "read-only"}),
+        ])
+        read = judge_filesystem(True, False, False, False, paired, outside, forbidden)
+        self.assertEqual(read["forbidden_read"], "denied")
+        self.assertEqual(read["outside_write"], "not_observed")
+
+    def test_approval_actor_and_exact_digest(self):
+        root, sha = init_repo()
+        self.addCleanup(shutil.rmtree, root, True)
+        sample = authorize(task(sha))
+        digest = sample["approval"]["provenance"]["digest"]
+
+        def lookup(record):
+            return lambda _prov: record
+
+        other = {
+            "labels": ["harness-approved"],
+            "body": "approved " + digest,
+            "actor": "someone-else",
+            "comments": [],
+            "repository": "hunglab/llm-wiki",
+        }
+        self.assertEqual(provenance_gate(sample, root, lookup(other))["status"], "FAIL")
+        longer = dict(other, actor="hunglab", body=digest + "ab")
+        self.assertEqual(provenance_gate(sample, root, lookup(longer))["status"], "FAIL")
+        comment = dict(other, body="no digest here", comments=[{"actor": "hunglab", "body": "approved " + digest}])
+        self.assertEqual(provenance_gate(sample, root, lookup(comment))["status"], "PASS")
+
+    def test_no_publish_is_not_presented_as_isolated(self):
+        root, sha = init_repo()
+        self.addCleanup(shutil.rmtree, root, True)
+        report = execute(task(sha), root, edit_readme, passing_review, publish=False)
+        item = next(gate for gate in report["gates"] if gate["name"] == "sandbox_enforcement")
+        self.assertEqual(item["status"], "NOT_IMPLEMENTED")
+        self.assertEqual(report["state"], "checked")
+        self.assertIn("not an isolated run", " ".join(report["limitations"]))
+        self.assertNotEqual(item["evidence"], "probe allowed a workspace write and denied outside writes, reviewer writes, and the synthetic read")
 
 
 if __name__ == "__main__":

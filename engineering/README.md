@@ -48,9 +48,13 @@ The worker runs in a new Git worktree at `base_sha` on `harness/<id>`. The revie
 
 ## Gate statuses
 
-`PASS`, `FAIL`, `NOT_IMPLEMENTED`, `NOT_APPLICABLE`, and `PENDING`. A gate that did not run is `NOT_APPLICABLE`. Pending, skipped, missing, or unnamed CI is never reported as `PASS`. `wiki_integrity` is a trusted gate name and is `NOT_IMPLEMENTED` until a separate wiki gate exists. `harness_unit` runs the controller test suite, not files from the worker worktree.
+`PASS`, `FAIL`, `NOT_IMPLEMENTED`, `NOT_APPLICABLE`, and `PENDING`. A gate that did not run is `NOT_APPLICABLE`. Pending, skipped, missing, or unnamed CI is never reported as `PASS`. `wiki_integrity` checks changed wiki pages for frontmatter, duplicate ids, links that stay inside the worktree, fixture edits, and private-vault markers. A pass is a structural check. It is not an evaluation result and it does not score answers. `harness_unit` runs the controller test suite, not files from the worker worktree.
 
-Live `run` does not start Cursor unless `cursor-agent about` shows a logged-in user. `--publish` runs `sandbox-check` first and refuses to publish unless that probe returns `PASS` and `gh auth status` succeeds. Preflight reads `~/.cursor/cli-config.json` and does not edit it. `sandbox.mode: enabled` and the `--sandbox enabled` argument are not enforcement evidence. Until the disposable-directory probe observes an inside write allowed and outside writes, reviewer writes, and synthetic forbidden reads denied, `sandbox_enforcement` stays `NOT_IMPLEMENTED` or `FAIL`.
+Live `run` does not start Cursor unless `cursor-agent about` shows a logged-in user. A run that reaches `checked` with publishing off still reports `sandbox_enforcement` as `NOT_IMPLEMENTED` unless empirical evidence was supplied. That state is not an isolated run. `--publish` runs `sandbox-check` first and refuses to publish unless that probe returns `PASS` and `gh auth status` succeeds. Preflight reads `~/.cursor/cli-config.json` and does not edit it. `sandbox.mode: enabled` and the `--sandbox enabled` argument are not enforcement evidence. A missing write is not a denial. Denial counts only when the tool operation that named the path records a denial. Until that probe passes, `sandbox_enforcement` stays `NOT_IMPLEMENTED` or `FAIL`.
+
+Publishing also checks the fetch URL and the push URL, `origin/main` against the task base SHA, the pushed ref against the exact head SHA, and the draft pull request's head and base. GitHub approval counts only when `hunglab` authorizes that exact task digest.
+
+`engineering/supervised-mode.md` is a proposal for a human publication checkpoint. It is not enabled. Unattended execution and autonomous publishing stay blocked until isolation is actually verified.
 
 ## What this does not prove
 
