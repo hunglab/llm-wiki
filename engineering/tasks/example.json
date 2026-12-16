@@ -1,0 +1,17 @@
+{
+  "id": "WIKI-001",
+  "objective": "Contract fixture only. Do not use this file as a live pilot.",
+  "base_sha": "870583fa44fccd6ef04ffb33649fc03165b0a7b0",
+  "approval": {
+    "approver": "owner",
+    "approved_at": "2026-12-16T08:00:00Z",
+    "decision": "approved",
+    "statement": "Fixture for schema validation"
+  },
+  "acceptance": [
+    {"id": "AC-1", "statement": "Fixture criterion for the reviewer", "check": "reviewer"}
+  ],
+  "scope": {"allowed": ["README.md"]},
+  "timeout_seconds": 60,
+  "max_attempts": 1
+}
