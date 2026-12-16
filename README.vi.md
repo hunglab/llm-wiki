@@ -75,7 +75,7 @@ Study Agent Memory Systems using the relevant sources in my wiki.
 
 Agent tìm paper theo index, đọc source page và đối chiếu raw paper. Đường dẫn được tính từ root của vault; có thể đọc trực tiếp file chưa ingest mà không tự động ingest. Nếu tên không rõ hoặc có nhiều kết quả, agent cần hỏi lại.
 
-Cuối buổi học, nhập `Save today's study notes for review.` để yêu cầu agent đề xuất nội dung và đường dẫn lưu trong vault hiện tại theo hướng dẫn Research Reading. Review và chấp nhận trước khi lưu; không tự động commit, push hay ingest.
+Cuối buổi học, nhập `Save today's study notes for review.` để yêu cầu agent đề xuất nội dung và đường dẫn lưu trong vault hiện tại theo hướng dẫn Research Reading. Review rồi nhập `Accept study notes.` trước khi lưu; không tự động commit, push hay ingest.
 
 Xem [Hướng dẫn đọc research](RESEARCH_READING.vi.md) để học theo ba pass, dịch thuật, làm bài tập và quiz. Lưu nội dung học hữu ích đã review riêng tại `outputs/study/<paper-slug>/`; không tự động ingest lại.
 

@@ -67,4 +67,22 @@ Chỉ tạo file cần thiết. Ghi source ID, phiên bản, raw locator, ngôn 
 Quiz me, then propose study notes for review. Do not modify the wiki.
 ```
 
+### Lưu ghi chú có review
+
+Dùng [template chuẩn](templates/study-note.md) cho mỗi file cần lưu. Trong cùng session học, nhập:
+
+```text
+Save today's study notes for review.
+```
+
+Agent xác định vault đang học, paper hoặc chủ đề, nguồn và pass đã học; chỉ tổng hợp nội dung hữu ích thực sự có trong session. Đề xuất nội dung, đường dẫn và diff, chưa ghi file. Dùng stem của raw paper làm thư mục; với nhiều nguồn dùng slug chủ đề rõ ràng và liệt kê từng nguồn. Kiểm tra file hiện có, bỏ qua nội dung trùng và đề xuất cập nhật có review thay vì ghi đè. Nếu thiếu context, nguồn hoặc vault không rõ, hỏi lại; không bịa metadata.
+
+Sau khi review, nhập:
+
+```text
+Accept study notes.
+```
+
+Chỉ ghi đúng đề xuất đã duyệt vào outputs/study/ của vault đang học, đặt review_status: reviewed. Nếu đề xuất mất context hoặc file đích đã thay đổi, yêu cầu review lại. Kiểm tra file đã lưu và báo đường dẫn. Reviewed chỉ có nghĩa người dùng đã duyệt ghi chú, không phải bằng chứng đã xác minh độc lập. Không thay đổi raw, wiki, index hoặc log; không tự động ingest, commit hay push.
+
 Research Tutor là quy ước prompt, không phải service riêng. [Quay lại hướng dẫn](README.vi.md#sử-dụng-hàng-ngày).
